@@ -1,0 +1,12 @@
+root = true
+
+[*]
+charset = utf-8
+
+[frontend/**.{js,jsx,mjs,css,html,json}]
+indent_style = space
+indent_size = 2
+
+[backend/**.php]
+indent_style = space
+indent_size = 4

@@ -1,0 +1,16 @@
+# HFL-10 deployment example for /etc/cron.d/hfl-scheduler.
+# Do not install or uncomment until deployment approval.
+#
+# Verify the service user, absolute PHP path, application
+# directory, scheduler host and writable log directory.
+#
+# This is a system cron entry, not a user crontab entry.
+# Use one designated scheduler host initially.
+#
+# The scheduler executes ALL enabled Laravel schedules.
+# Verify ERPNext and China admission flags independently.
+
+SHELL=/bin/sh
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# * * * * * hfl cd /srv/hfl/backend && /usr/bin/php8.4 artisan schedule:run --no-interaction >> /var/log/hfl-scheduler/scheduler.log 2>&1

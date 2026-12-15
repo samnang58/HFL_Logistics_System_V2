@@ -1,0 +1,753 @@
+
+/* ==========================================
+   HFL LOGISTICS — PRINT INVOICE
+   A5 LANDSCAPE · BLUE TEMPLATE
+========================================== */
+
+.hfl-print-root,
+.hfl-print-root * {
+  box-sizing: border-box;
+}
+
+.hfl-print-root {
+  min-height: 100vh;
+  padding: 24px 12px 40px;
+  overflow-x: auto;
+  background: #eef3f9;
+  color: #172840;
+  font-family:
+    'Noto Sans Khmer',
+    'Khmer OS',
+    Arial,
+    sans-serif;
+}
+
+.hfl-print-message {
+  padding: 36px;
+  text-align: center;
+  color: #64748b;
+}
+
+.hfl-print-error {
+  color: #b91c1c;
+}
+
+/* ==========================================
+   TOOLBAR
+========================================== */
+
+.hfl-print-toolbar {
+  width: 210mm;
+  max-width: 100%;
+  margin: 0 auto 15px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+}
+
+.hfl-print-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #fff;
+  padding: 9px 14px;
+  color: #1e3a5d;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hfl-print-toolbar .primary {
+  background: #1e5cd4;
+  color: white;
+  border-color: #1e5cd4;
+}
+
+.hfl-print-toolbar button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* ==========================================
+   PRINTABLE PAPER
+========================================== */
+
+.hfl-print-sheet {
+  width: 210mm;
+  min-height: 148mm;
+  margin: auto;
+  padding: 3.7mm 4.2mm 2.8mm;
+  background: white;
+  border: 1px solid #285a90;
+  box-shadow: 0 12px 38px #1e365533;
+  font-size: 7.6px;
+  line-height: 1.45;
+  color: #152941;
+}
+
+.hfl-print-sheet strong,
+.hfl-print-sheet b {
+  font-weight: 800;
+}
+
+/* ==========================================
+   HEADER
+========================================== */
+
+.hfl-print-header {
+  display: grid;
+  grid-template-columns: 31% 41% 28%;
+  height: 18mm;
+  border: 0.45mm solid #25588c;
+}
+
+.hfl-print-header > div:not(:last-child) {
+  border-right: 0.35mm solid #25588c;
+}
+
+.hfl-print-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+}
+
+.hfl-print-logo img {
+  display: block;
+  object-fit: contain;
+  width: 28mm;
+  height: 13mm;
+}
+
+.hfl-print-logo strong {
+  font-size: 6px;
+  margin-top: -0.8mm;
+  color: #21517f;
+}
+
+.hfl-print-logo small {
+  font-size: 5px;
+  color: #57708c;
+}
+
+.hfl-print-company {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.5mm;
+  padding: 0 1mm;
+}
+
+.hfl-print-company .kh {
+  font-weight: 900;
+  color: #285582;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.hfl-print-company .en {
+  font: 900 10px Georgia, serif;
+  color: #101e39;
+}
+
+.hfl-print-company .zh {
+  font-size: 8px;
+  font-weight: 700;
+  color: #285582;
+}
+
+.hfl-print-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #f1f5fb;
+  color: #285582;
+  font-weight: 800;
+}
+
+.hfl-print-heading span {
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.hfl-print-heading strong {
+  font: 900 16px Arial, sans-serif;
+  letter-spacing: 0.4px;
+}
+
+/* ==========================================
+   CUSTOMER / SHIPPING MODE / BANK
+========================================== */
+
+.hfl-print-top {
+  display: grid;
+  grid-template-columns: 40.5% 24.5% 35%;
+  border-left: 0.45mm solid #285a90;
+  border-right: 0.45mm solid #285a90;
+  border-bottom: 0.6mm solid #2290ef;
+  min-height: 31mm;
+}
+
+.hfl-print-top > div:not(:last-child) {
+  border-right: 0.35mm solid #285a90;
+}
+
+/* CUSTOMER */
+
+.hfl-customer-box {
+  padding: 3.5mm 2.4mm 1.5mm;
+  display: flex;
+  flex-direction: column;
+  gap: 1.9mm;
+}
+
+.hfl-customer-box > div {
+  display: grid;
+  grid-template-columns: 33% 1fr;
+  align-items: center;
+  gap: 1.5mm;
+  min-height: 3.4mm;
+}
+
+.hfl-customer-box span {
+  color: #61758f;
+  font-size: 7.7px;
+}
+
+.hfl-customer-box strong {
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+
+.hfl-customer-box .blue {
+  color: #225786;
+}
+
+.hfl-chip {
+  display: inline-block;
+  justify-self: start;
+  background: #f1f5fb;
+  border: 1px solid #d9e2ef;
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+
+/* SHIPPING MODE */
+
+.hfl-mode-title {
+  padding: 1.6mm 1.4mm;
+  color: white;
+  background: #20598a;
+  font-size: 7px;
+  letter-spacing: 0.2px;
+  text-align: center;
+  font-weight: 800;
+}
+
+.hfl-mode-line {
+  display: flex;
+  gap: 1.4mm;
+  align-items: center;
+  min-height: 6.2mm;
+  padding: 1mm 2mm;
+  border-bottom: 1px solid #d7e0eb;
+  color: #74879d;
+  font-weight: 700;
+}
+
+.hfl-mode-line:last-child {
+  border-bottom: none;
+}
+
+.hfl-mode-line.is-active {
+  color: #245a8b;
+  background: #f0f6fc;
+}
+
+.hfl-mode-line small {
+  font-size: 6.8px;
+}
+
+.hfl-mode-mark {
+  width: 3.8mm;
+  height: 3.8mm;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid #cbd7e7;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.hfl-mode-mark.is-active {
+  background: #235c95;
+  border-color: #235c95;
+}
+
+.hfl-mode-badge {
+  margin-left: auto;
+  padding: 0 4px;
+  color: white;
+  background: #245a8b;
+  border-radius: 3px;
+  font-size: 7px;
+}
+
+/* BANK */
+
+.hfl-bank-box {
+  background: #f9fbff;
+  padding: 2mm 2.2mm;
+  overflow-wrap: anywhere;
+}
+
+.hfl-invoice-label {
+  color: #6b829c;
+  font-weight: 800;
+  font-size: 6.3px;
+}
+
+.hfl-invoice-number {
+  display: block;
+  margin: 0.7mm 0 1.6mm;
+  color: #285a8c;
+  font: 800 9px 'Courier New', monospace;
+  overflow-wrap: anywhere;
+}
+
+.hfl-bank-title {
+  border-top: 1px solid #dae5ef;
+  padding-top: 1mm;
+  color: #08688b;
+  font-weight: 900;
+  font-size: 8px;
+}
+
+.hfl-bank-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2mm;
+}
+
+.hfl-bank-details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.hfl-bank-details > span {
+  color: #74869d;
+  font-size: 6.6px;
+  margin-top: 1mm;
+}
+
+.hfl-account-number {
+  font: bold 8px 'Courier New', monospace;
+  letter-spacing: 0.2px;
+  border: 1px solid #d7e0ed;
+  border-radius: 3px;
+  background: white;
+  padding: 1px 4px;
+}
+
+.hfl-account-name {
+  font-size: 7px;
+  color: #066c95;
+}
+
+.hfl-qr {
+  width: 15mm;
+  height: 15mm;
+  object-fit: contain;
+  background: white;
+}
+
+/* ==========================================
+   PRODUCTS TABLE
+========================================== */
+
+.hfl-products-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border-left: 0.45mm solid #285a90;
+  border-right: 0.45mm solid #285a90;
+}
+
+.hfl-products-table thead {
+  display: table-header-group;
+}
+
+.hfl-products-table th {
+  background: #20598a;
+  color: white;
+  text-align: center;
+  padding: 1.15mm 0.5mm;
+  font-size: 7px;
+  line-height: 1.3;
+  font-weight: 800;
+  border: 1px solid #7c9cb9;
+}
+
+.hfl-products-table td {
+  padding: 1.2mm 0.65mm;
+  text-align: center;
+  vertical-align: middle;
+  font-size: 7.2px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  border: 1px solid #d3dfe9;
+  height: 6.5mm;
+}
+
+.hfl-products-table td.description {
+  text-align: left;
+  padding-left: 1.5mm;
+}
+
+.hfl-products-table tbody tr:nth-child(2n) {
+  background: #f5f8fc;
+}
+
+.hfl-products-table tbody tr:nth-child(2n) td {
+  color: #7287a1;
+}
+
+.hfl-products-table
+tbody tr:nth-child(2n)
+td.description {
+  color: #152941;
+}
+
+/* ==========================================
+   TERMS AND EXTRA FEES
+========================================== */
+
+.hfl-bill-bottom {
+  display: grid;
+  grid-template-columns: 57% 43%;
+  border: 0.4mm solid #285a90;
+  border-top: 0;
+  min-height: 30mm;
+}
+
+/* TERMS */
+
+.hfl-terms {
+  border-right: 0.35mm solid #285a90;
+  padding: 2.2mm 2.5mm;
+  font-size: 6.5px;
+  line-height: 1.55;
+}
+
+.hfl-terms > strong {
+  color: #22568a;
+  display: block;
+  margin-bottom: 1mm;
+  font-size: 7.5px;
+}
+
+.hfl-terms p {
+  margin: 1mm 0;
+}
+
+.hfl-terms p b {
+  color: #d52338;
+}
+
+/* FEES */
+
+.hfl-fees {
+  padding: 1.4mm 2.4mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.hfl-fee-lines {
+  min-height: 19mm;
+}
+
+.hfl-fee-lines > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 2mm;
+  align-items: baseline;
+  padding: 0.3mm 0;
+  color: #556e88;
+}
+
+.hfl-fee-lines > div > span {
+  overflow-wrap: anywhere;
+}
+
+.hfl-fee-lines strong {
+  flex: none;
+  font-size: 7.2px;
+  color: #1d2f48;
+}
+
+/* GRAND TOTAL */
+
+.hfl-grand {
+  display: flex;
+  justify-content: space-between;
+  gap: 2mm;
+  align-items: center;
+  background: #4383bd;
+  border-radius: 3px;
+  color: white;
+  padding: 1.6mm 2.3mm;
+  font-weight: 900;
+  font-size: 9px;
+}
+
+.hfl-grand strong {
+  font-size: 11px;
+  color: #fff;
+  white-space: nowrap;
+}
+
+/* ==========================================
+   SIGNATURES
+========================================== */
+
+.hfl-signatures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 27mm;
+  gap: 18mm;
+  padding: 7mm 4mm 1mm;
+}
+
+.hfl-signatures > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  color: #285582;
+}
+
+.hfl-signatures > div:last-child {
+  align-items: flex-end;
+}
+
+.hfl-signatures strong {
+  font-size: 8px;
+}
+
+.hfl-signatures .sign-line {
+  border-bottom: 1px dashed #91a7c0;
+  width: 30mm;
+  margin-top: auto;
+}
+
+.hfl-signatures span {
+  color: #74879c;
+  font: 7px 'Courier New', monospace;
+  margin-top: 1.5mm;
+}
+
+/* ==========================================
+   FOOTER
+========================================== */
+
+.hfl-print-footer {
+  color: #8c9bb0;
+  font-size: 6.5px;
+  padding-top: 1.2mm;
+}
+
+/* ==========================================
+   MOBILE / SMALL SCREEN
+========================================== */
+
+@media screen and (max-width: 800px) {
+  .hfl-print-root {
+    padding: 12px 0;
+  }
+
+  .hfl-print-sheet {
+    margin-left: 5px;
+  }
+
+  .hfl-print-toolbar {
+    min-width: 210mm;
+    padding: 0 10px;
+  }
+}
+
+/* ==========================================
+   ACTUAL PRINTER — A5 LANDSCAPE
+========================================== */
+
+@page {
+  size: A5 landscape;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: white !important;
+  }
+
+  body {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .hfl-print-root,
+  .hfl-print-root * {
+    visibility: visible !important;
+  }
+
+  .hfl-print-root {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 210mm !important;
+    min-height: 148mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+
+  .hfl-print-toolbar {
+    display: none !important;
+  }
+
+  .hfl-print-sheet {
+    width: 210mm !important;
+    min-height: 148mm !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: white !important;
+  }
+
+  .hfl-mode-line,
+  .hfl-print-heading,
+  .hfl-customer-box,
+  .hfl-bank-box,
+  .hfl-products-table th,
+  .hfl-products-table tr,
+  .hfl-grand {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .hfl-products-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .hfl-bill-bottom,
+  .hfl-signatures {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+/* ==========================================
+   HFL PRINT INVOICE — LARGER SCREEN PREVIEW
+   Keep original A5 Landscape printing
+========================================== */
+
+/* Hide ABA QR Code completely */
+.hfl-qr {
+  display: none !important;
+}
+
+.hfl-bank-row {
+  justify-content: flex-start;
+}
+
+.hfl-bank-details {
+  width: 100%;
+}
+
+/* Large and readable invoice on screen */
+@media screen {
+
+  .hfl-print-root {
+    padding: 18px 16px 32px;
+    overflow-x: auto;
+  }
+
+  .hfl-print-toolbar {
+    width: min(100%, 1190px);
+    max-width: none;
+    margin: 0 auto 14px;
+  }
+
+  .hfl-print-sheet {
+    width: 210mm;
+    min-height: 148mm;
+    zoom: 1.5;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+}
+
+/* Medium screens */
+@media screen and (max-width: 1350px) {
+
+  .hfl-print-sheet {
+    zoom: 1.3;
+  }
+
+  .hfl-print-toolbar {
+    width: min(100%, 1040px);
+  }
+
+}
+
+/* Smaller screens */
+@media screen and (max-width: 1100px) {
+
+  .hfl-print-sheet {
+    zoom: 1.05;
+  }
+
+  .hfl-print-toolbar {
+    width: 210mm;
+  }
+
+}
+
+/* ==========================================
+   PRINTER — ORIGINAL A5 LANDSCAPE
+========================================== */
+
+@media print {
+
+  .hfl-print-sheet {
+    zoom: 1 !important;
+
+    width: 210mm !important;
+    min-height: 148mm !important;
+  }
+
+  .hfl-qr {
+    display: none !important;
+  }
+
+}

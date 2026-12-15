@@ -1,0 +1,84 @@
+; HFL-10 deployment example.
+; NOT an installed or approved production configuration.
+;
+; Replace and verify the application path, PHP binary,
+; service user, group, home directory and log locations.
+;
+; All programs intentionally have autostart=false.
+; Never copy directly into /etc/supervisor/conf.d without review.
+
+[program:hfl-china-waybills]
+directory=/srv/hfl/backend
+command=/usr/bin/php8.4 artisan china:work --no-interaction
+user=hfl
+numprocs=1
+autostart=false
+autorestart=true
+startsecs=5
+startretries=3
+stopsignal=TERM
+stopwaitsecs=1020
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=/var/log/hfl-workers/china-waybills.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=5
+umask=027
+
+[program:hfl-telegram]
+directory=/srv/hfl/backend
+command=/usr/bin/php8.4 artisan queue:work database --queue=telegram-notifications --tries=3 --timeout=60 --sleep=3 --max-time=3600 --memory=256 --no-interaction
+user=hfl
+numprocs=1
+autostart=false
+autorestart=true
+startsecs=5
+startretries=3
+stopsignal=TERM
+stopwaitsecs=120
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=/var/log/hfl-workers/telegram.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=5
+umask=027
+
+[program:hfl-china-customers]
+directory=/srv/hfl/backend
+command=/usr/bin/php8.4 artisan queue:work database --queue=china-customers --tries=3 --timeout=30 --sleep=3 --max-time=3600 --memory=256 --no-interaction
+user=hfl
+numprocs=1
+autostart=false
+autorestart=true
+startsecs=5
+startretries=3
+stopsignal=TERM
+stopwaitsecs=120
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=/var/log/hfl-workers/china-customers.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=5
+umask=027
+
+[program:hfl-default]
+directory=/srv/hfl/backend
+command=/usr/bin/php8.4 artisan queue:work database --queue=default --tries=3 --timeout=60 --sleep=3 --max-time=3600 --memory=256 --no-interaction
+user=hfl
+numprocs=1
+autostart=false
+autorestart=true
+startsecs=5
+startretries=3
+stopsignal=TERM
+stopwaitsecs=120
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=/var/log/hfl-workers/default.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=5
+umask=027
