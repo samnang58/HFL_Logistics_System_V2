@@ -19,8 +19,8 @@ class PricingController extends CrudController
         'rate'           => 'required|numeric|min:0',
         'currency'       => 'nullable|string|max:10',
         'minimum_cbm'    => 'nullable|numeric|min:0',
-        'effective_date' => 'nullable|date',
-        'expiry_date'    => 'nullable|date',
+        'effective_date' => 'nullable|date_format:Y-m-d',
+        'expiry_date'    => 'nullable|date_format:Y-m-d',
         'status'         => 'nullable|string',
     ];
 

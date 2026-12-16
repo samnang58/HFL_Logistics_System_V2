@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Run only on a controlled backup host with MySQL 8.4 clients and age.
+set -euo pipefail
+umask 077
+: "${HFL_BACKUP_DIR:?Private encrypted backup directory required}"
+: "${HFL_BACKUP_DB:?Database name required}"
+: "${HFL_BACKUP_CNF:?Absolute private client option file required}"
+: "${HFL_BACKUP_CA:?Trusted MySQL CA file required}"
+: "${HFL_BACKUP_RECIPIENT:?age recipient required}"
+: "${HFL_RESTORE_IDENTITY:?age identity for isolated restore check required}"
+[[ "$HFL_BACKUP_DB" =~ ^[a-zA-Z0-9_]+$ && "$HFL_BACKUP_DIR" = /* && "$HFL_BACKUP_CNF" = /* ]]
+[[ -f "$HFL_BACKUP_CNF" && -f "$HFL_BACKUP_CA" && -f "$HFL_RESTORE_IDENTITY" ]]
+[[ -d "$HFL_BACKUP_DIR" && -z "${DOCKER_HOST:-}" && -z "${DOCKER_CONTEXT:-}" ]]
+[[ "$(docker context inspect "$(docker context show)" --format '{{.Endpoints.docker.Host}}')" = unix://* ]]
+image="$(docker image inspect mysql:8.4 --format '{{.Id}}')"
+for tool in age mysqldump mysql gzip openssl; do command -v "$tool" >/dev/null; done
+dir="$(mktemp -d "$HFL_BACKUP_DIR/hfl-XXXXXXXX")"
+printf 'Backup directory %s\n' "$dir"
+src=(--defaults-file="$HFL_BACKUP_CNF" --protocol=TCP --ssl-mode=VERIFY_IDENTITY --ssl-ca="$HFL_BACKUP_CA")
+opts=(--single-transaction --quick --hex-blob --no-tablespaces --set-gtid-purged=OFF --triggers --routines --events --skip-comments --order-by-primary)
+# Require a consistent InnoDB snapshot. Quiesce DDL and writes for the drill.
+[[ "$(mysql "${src[@]}" -NB "$HFL_BACKUP_DB" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND TABLE_TYPE='BASE TABLE' AND ENGINE<>'InnoDB'")" = 0 ]]
+mysqldump "${src[@]}" "${opts[@]}" "$HFL_BACKUP_DB" | gzip -c | age -r "$HFL_BACKUP_RECIPIENT" -o "$dir/snapshot.sql.gz.age"
+decode() { age -d -i "$HFL_RESTORE_IDENTITY" "$dir/snapshot.sql.gz.age" | gzip -dc; }
+digest="$(decode | openssl dgst -sha256 -r | cut -d' ' -f1)"
+# Database name is unchanged inside a new, network-isolated, disposable server.
+MYSQL_ROOT_PASSWORD="$(openssl rand -hex 32)"
+export MYSQL_ROOT_PASSWORD
+cid="$(docker run --pull=never --rm -d --network=none --tmpfs "/var/lib/mysql:rw,size=${HFL_TMPFS_SIZE:-2g}" -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE="$HFL_BACKUP_DB" "$image" --mysqlx=OFF --skip-log-bin --event-scheduler=OFF --local-infile=OFF)"
+trap 'docker stop -t 30 "$cid" >/dev/null' EXIT
+unset MYSQL_ROOT_PASSWORD
+sandbox_mysql() {
+    docker exec -i "$cid" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql -uroot -h127.0.0.1 -NB "$MYSQL_DATABASE" "$@"' sh "$@"
+}
+for ((i=0;i<100;i++)); do
+    if sandbox_mysql -e 'SELECT 1' </dev/null >/dev/null 2>&1; then break; fi
+    sleep 1
+done
+sandbox_mysql -e 'SELECT 1' </dev/null >/dev/null
+decode | sandbox_mysql --binary-mode
+restored="$(docker exec "$cid" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqldump -uroot "$@" "$MYSQL_DATABASE"' sh "${opts[@]}" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+[[ "$restored" = "$digest" ]] || { echo 'STOP restored dump differs, review before use'; exit 1; }
+sandbox_mysql -e 'SELECT COUNT(*) FROM users; SELECT COUNT(*) FROM customers; SELECT COUNT(*) FROM packages; SELECT COUNT(*) FROM invoices; SELECT COUNT(*) FROM payments;' </dev/null > "$dir/counts.txt"
+docker exec "$cid" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqlcheck -uroot --check "$MYSQL_DATABASE"' > "$dir/table-check.txt"
+openssl dgst -sha256 "$dir/snapshot.sql.gz.age" > "$dir/artifact.sha256"
+printf 'VERIFIED %s\n' "$(date -u +%FT%TZ)" > "$dir/status"
+cat "$dir/status"

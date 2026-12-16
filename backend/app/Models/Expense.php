@@ -15,6 +15,12 @@ class Expense extends BaseModel
         'paid_at' => 'datetime',
     ];
 
+    public function setExpenseDateAttribute($value): void
+    {
+        $this->attributes['expense_date'] = $value instanceof \DateTimeInterface
+            ? $value->format('Y-m-d') : $value;
+    }
+
     public function shipment(): BelongsTo
     {
         return $this->belongsTo(Shipment::class);

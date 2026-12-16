@@ -19,7 +19,7 @@ class QuotationController extends CrudController
         'items' => 'required|array|min:1',
         'discount' => 'nullable|numeric|min:0',
         'tax' => 'nullable|numeric|min:0',
-        'valid_until' => 'nullable|date',
+        'valid_until' => 'nullable|date_format:Y-m-d',
     ];
 
     protected function searchColumns(): array

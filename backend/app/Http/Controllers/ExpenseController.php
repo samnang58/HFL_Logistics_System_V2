@@ -27,7 +27,7 @@ class ExpenseController extends CrudController
         'currency' => 'nullable|string|max:10',
         'payment_method' => 'nullable|string|max:50',
         'payment_reference' => 'nullable|string|max:255',
-        'expense_date' => 'required|date',
+        'expense_date' => 'required|date_format:Y-m-d',
         'paid_at' => 'nullable|date',
         'status' => 'required|in:Pending,Paid,Cancelled',
         'reference' => 'nullable|string|max:255',
