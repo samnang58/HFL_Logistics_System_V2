@@ -1,3 +1,4 @@
+import HflExchangeSummary from "../components/HflExchangeSummary.jsx";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import React,{useEffect,useState} from "react";
 import {RefreshCw,CheckCircle2,AlertTriangle,Database,Clock3,Activity,Play,Eye,Server} from "lucide-react";
@@ -34,6 +35,7 @@ export default function ChinaApiSync({allowWaybillDetail = false}){
  return <div className="space-y-5">
   <div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex items-center gap-2"><RefreshCw className="text-blue-600" size={22}/><h1 className="text-2xl font-bold text-slate-950">{t("China API Sync")}</h1></div><p className="mt-1 text-sm text-slate-500">{t("Yangcheng / 海发物流 → HFL Packages → Containers. No container number is hard-coded.")}</p></div><div className="flex flex-wrap gap-2"><button onClick={run} disabled={!sync.canSubmit || status?.configured !== true} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"><Play size={16}/>{t(busy?"Syncing...":"Sync Real China API")}</button></div></div>
   {allowWaybillDetail && <ChinaWaybillDetailPanel />}
+  <HflExchangeSummary />
   <ChinaSyncMonitor monitor={sync}
     onResume={id => finishSync(() => sync.resume(id))} t={t}/>
   <div className="grid gap-4 md:grid-cols-5"><Card icon={Server} title={t("Connection")} value={t(status?.mode==="mock"?"Mock API":(status?.configured?"Real API":"Not configured"))}/><Card icon={Database} title={t("Mock Data")} value={mockStatus?`${mockStatus.packages_available} ${t("packages")} / ${mockStatus.containers_available} ${t("containers")}`:"—"}/><Card icon={Clock3} title={t("Last Sync")} value={fmt(status?.last_sync?.synced_at)}/><Card icon={Database} title={t("Last Received")} value={status?.last_sync?.received??0}/><Card icon={Activity} title={t("Last Status")} value={translateStatus(status?.last_sync?.status??"—")}/></div>

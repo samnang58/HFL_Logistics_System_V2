@@ -845,3 +845,14 @@ Route::prefix('v1')->group(function () {
     'auth:sanctum',
     'throttle:hfl-china-partner',
 ])->name('partner.china.customers.validate');
+
+Route::post('partner/china/waybills', \App\Http\Controllers\Api\HflChinaInbox::class)
+    ->middleware('throttle:30,1')->name('partner.china.waybills.receive');
+
+Route::get('v1/packages/{id}/china-photos', \App\Http\Controllers\Api\HflChinaPhotos::class)
+    ->whereNumber('id')->middleware(['auth:sanctum','active-staff','permission:packages.view','throttle:60,1'])
+    ->name('hfl.china.photos');
+
+Route::get('v1/china-sync/exchange-summary', \App\Http\Controllers\Api\HflExchangeSummary::class)
+    ->middleware(['auth:sanctum','active-staff','permission:china_sync.view','throttle:20,1'])
+    ->name('hfl.china.exchange.summary');
