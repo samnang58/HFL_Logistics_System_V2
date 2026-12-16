@@ -28,7 +28,7 @@ class CustomerController extends CrudController
         'customer_group' => 'nullable|string',
         'sales_owner' => 'nullable|string|max:255',
         'sales_owner_id' => 'nullable|integer|exists:users,id',
-        'registration_date' => 'nullable|date',
+        'registration_date' => 'nullable|date_format:Y-m-d',
         'status' => 'nullable|string',
         'notes' => 'nullable|string',
         'created_by' => 'nullable|integer|exists:users,id',
@@ -407,23 +407,25 @@ class CustomerController extends CrudController
                 $previousCode = (string) ($customer->customer_code ?? '');
 
                 if ($newId !== $previousId || ($previousCode !== '' && $newId !== $previousCode)) {
-                    // Package, invoice, payment and other HFL tables can refer
-                    // to public IDs without foreign keys. Never orphan them.
-                    $references = DB::select(<<<'SQL'
-SELECT c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE
-FROM information_schema.COLUMNS c
-JOIN information_schema.TABLES t
-  ON t.TABLE_SCHEMA = c.TABLE_SCHEMA
- AND t.TABLE_NAME = c.TABLE_NAME
-WHERE c.TABLE_SCHEMA = DATABASE()
-  AND t.TABLE_TYPE = 'BASE TABLE'
-  AND c.TABLE_NAME <> 'customers'
-  AND c.COLUMN_NAME IN (
-    'customer_id', 'customer_code', 'customer_db_id',
-    'customer_record_id', 'customer_username', 'client_id', 'client_code'
-  )
-SQL
-                    );
+                    $references = [];
+                    $keys = ['customer_id', 'customer_code', 'customer_db_id', 'customer_pk',
+                        'customer_record_id', 'customer_username', 'client_id', 'client_code'];
+                    $schema = DB::connection()->getSchemaBuilder();
+                    foreach ($schema->getTables() as $table) {
+                        $name = $table['name'];
+                        if ($name === 'customers') continue;
+                        if (!preg_match('/^[A-Za-z0-9_]+$/D', $name)) {
+                            throw ValidationException::withMessages(['customer_id' => 'Review nonstandard tables first.']);
+                        }
+                        foreach ($schema->getColumns($name) as $column) {
+                            if (in_array($column['name'], $keys, true)) {
+                                $references[] = (object) [
+                                    'TABLE_NAME' => $name, 'COLUMN_NAME' => $column['name'],
+                                    'DATA_TYPE' => $column['type_name'],
+                                ];
+                            }
+                        }
+                    }
 
                     $oldIdentifiers = array_values(array_unique(array_filter([
                         $previousId, $previousCode, (string) ($customer->username ?? ''),
@@ -588,6 +590,11 @@ SQL
             $customer = Customer::query()
                 ->lockForUpdate()
                 ->findOrFail($id);
+
+            if (DB::connection()->getSchemaBuilder()->hasTable('hfl_china_inbox')
+                && DB::table('hfl_china_inbox')->where('customer_pk', $customer->id)->exists()) {
+                return response()->json(['message' => 'Customer has China waybill history. Keep the record.'], 409);
+            }
 
             $identifiers = array_values(array_unique(array_filter([
                 (string) ($customer->customer_id ?? ''),

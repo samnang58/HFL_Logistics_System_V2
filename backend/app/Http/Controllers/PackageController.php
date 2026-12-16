@@ -21,6 +21,19 @@ class PackageController extends CrudController
 {
     protected string $model = Package::class;
 
+    public function destroy($id)
+    {
+        return DB::transaction(function () use ($id) {
+            $package = Package::query()->lockForUpdate()->findOrFail($id);
+            $schema = DB::connection()->getSchemaBuilder();
+            if ($schema->hasColumn('hfl_china_inbox', 'photo_package_id')
+                && DB::table('hfl_china_inbox')->where('photo_package_id', $package->id)->exists()) {
+                return response()->json(['message' => 'Review linked China warehouse photos before deletion.'], 409);
+            }
+            return parent::destroy($id);
+        });
+    }
+
     /**
      * Global package totals, independent of list pagination.
      */
@@ -47,7 +60,7 @@ class PackageController extends CrudController
         'tracking_number'  => 'nullable|string',
         'china_waybill_number' => 'nullable|string|max:255',
         'hfl_package_code' => 'nullable|string|max:255|unique:packages,hfl_package_code',
-        'customer_id'     => 'required|string',
+        'customer_id'     => 'required|string|exists:customers,customer_id',
         'customer_name'   => 'nullable|string',
         'supplier'        => 'nullable|string',
         'product_name'    => 'nullable|string',
@@ -60,8 +73,8 @@ class PackageController extends CrudController
         'from_warehouse'  => 'nullable|string',
         'to_warehouse'    => 'nullable|string',
         'status'          => 'nullable|string',
-        'shipping_date'   => 'nullable|date',
-        'eta'             => 'nullable|date',
+        'shipping_date'   => 'nullable|date_format:Y-m-d',
+        'eta'             => 'nullable|date_format:Y-m-d',
 
         'boxes'           => 'nullable|array',
 

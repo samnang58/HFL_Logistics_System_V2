@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\{DB,Http};
 
 final class HflChinaPush extends Command
 {
-    protected $signature='hfl:push-customer {code} {--send}';
+    protected $signature='hfl:push-customer {code} {--send} {--initial}';
     protected $description='Preview one pending customer code. Explicit staging send only.';
     public function handle(ChinaCustomerSyncService $service): int
     {
@@ -17,6 +17,7 @@ final class HflChinaPush extends Command
         $row=DB::table('customer_sync_logs')->where('customer_id',$code)->where('status','pending')->first();
         $customer=Customer::where('customer_id',$code)->first();
         if (!$row || !$customer || $customer->customer_id!==$code || $row->customer_id!==$code) return 1;
+        if ($this->option('initial') && ((int)$row->attempts!==0 || $row->last_error!==null)) return 1;
         try { $v=$service->buildPayload($customer); }
         catch (\InvalidArgumentException) { return 1; }
         $payload=['customer_id'=>$code,'shipping_mark'=>$v['customer_code'],'status'=>$v['status']];

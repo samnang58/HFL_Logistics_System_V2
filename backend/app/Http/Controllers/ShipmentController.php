@@ -57,8 +57,8 @@ class ShipmentController extends ApiController
     {
         $data = $request->validate([
             'origin'=>'required|string','destination'=>'required|string','shipping_mode'=>'required|string',
-            'container_number'=>'nullable|string','vehicle_number'=>'nullable|string','departure_date'=>'nullable|date',
-            'eta'=>'nullable|date','actual_arrival'=>'nullable|date','status'=>'nullable|string','package_ids'=>'nullable|array',
+            'container_number'=>'nullable|string','vehicle_number'=>'nullable|string','departure_date'=>'nullable|date_format:Y-m-d',
+            'eta'=>'nullable|date_format:Y-m-d','actual_arrival'=>'nullable|date_format:Y-m-d','status'=>'nullable|string','package_ids'=>'nullable|array',
         ]);
 
         return DB::transaction(function () use ($data) {
@@ -84,7 +84,7 @@ class ShipmentController extends ApiController
         $data = $request->validate([
             'origin'=>'sometimes|string','destination'=>'sometimes|string','shipping_mode'=>'sometimes|string',
             'container_number'=>'sometimes|nullable|string','vehicle_number'=>'sometimes|nullable|string',
-            'departure_date'=>'sometimes|nullable|date','eta'=>'sometimes|nullable|date','actual_arrival'=>'sometimes|nullable|date',
+            'departure_date'=>'sometimes|nullable|date_format:Y-m-d','eta'=>'sometimes|nullable|date_format:Y-m-d','actual_arrival'=>'sometimes|nullable|date_format:Y-m-d',
             'status'=>'sometimes|string','package_ids'=>'sometimes|array',
         ]);
 

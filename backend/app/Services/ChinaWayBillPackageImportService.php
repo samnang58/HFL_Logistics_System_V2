@@ -226,6 +226,11 @@ final class ChinaWayBillPackageImportService
         array $row,
         ?Package $existing = null
     ): array {
+        validator($row, [
+            'shipping_date' => 'nullable|date_format:Y-m-d',
+            'eta' => 'nullable|date_format:Y-m-d',
+        ])->validate();
+
         return [
 
             'code' =>

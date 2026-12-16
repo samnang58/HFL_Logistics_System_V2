@@ -25,17 +25,27 @@ final class HflChinaPhotos
             ->where('i.photo_package_id',$id)->where('i.customer_pk',$p->customer->id)
             ->where('i.tracking_number',$p->tracking)->where('m.state','ready');
         if ($photo!==null) $q->where('m.id',$photo);
+        $before=$request->query('before');
+        if ($before!==null) {
+            if ($photo!==null || !is_string($before) || !preg_match('/^[1-9][0-9]{0,17}$/D',$before)) return $reply([],422);
+            $q->where('m.id','<',$before);
+        }
         $items=[];
-        foreach ($q->select('m.*','i.tracking_number','i.customer_pk')->orderByDesc('m.id')->limit(24)->get() as $row) {
+        $next=null;
+        foreach ($q->select('m.*','i.tracking_number','i.customer_pk')->lazyByIdDesc(25,'m.id','id') as $row) {
             if (!$access->matches($p,$row)) continue;
             $key=$row->{$kind.'_key'};
             $prefix='hfl/china/'.$row->event_id.'/'.$row->slot.'/';
             if (!is_string($key) || !preg_match('~^'.preg_quote($prefix,'~').'[a-f0-9]{64}/'.$kind.'\.jpg$~D',$key)) continue;
+            if (count($items)===24) {
+                $next=$items[23]['id'];
+                break;
+            }
             try { $url=$access->sign($key); }
             catch (\Throwable) { return $reply(['message'=>'Photos unavailable'],503); }
             $items[]=['id'=>(string)$row->id,'url'=>$url];
         }
         if ($photo!==null && !$items) return $reply([],404);
-        return $reply(['photos'=>$items]);
+        return $reply(['photos'=>$items,'next_before'=>$next]);
     }
 }

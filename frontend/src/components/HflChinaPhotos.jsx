@@ -8,7 +8,10 @@ export default function HflChinaPhotos({ packageId, hasLegacy }) {
   const dialog = useRef(null);
   const generation = useRef(0);
 
-  async function load(photo = null) {
+  const [history, setHistory] = useState([]);
+  const [next, setNext] = useState(null);
+  async function load(photo = null, cursors = []) {
+    const before = cursors[cursors.length - 1];
     const current = ++generation.current;
     if (!photo) {
       setPhotos([]);
@@ -19,14 +22,16 @@ export default function HflChinaPhotos({ packageId, hasLegacy }) {
     }
     try {
       const path = '/packages/' + encodeURIComponent(packageId) + '/china-photos';
-      const result = await apiClient.get(path + (photo ? '?photo=' + encodeURIComponent(photo) : ''));
+      const result = await apiClient.get(path + (photo ? '?photo=' + encodeURIComponent(photo) : before ? '?before=' + encodeURIComponent(before) : ''));
       if (current !== generation.current) return;
       const list = result.photos.filter(x => /^https:\/\//.test(x.url));
       if (photo) {
         setLarge(list.find(x => x.id === photo)?.url || 'error');
       } else {
+        setHistory(cursors);
+        setNext(result.next_before || null);
         setPhotos(list);
-        setState(list.length ? 'ready' : 'hidden');
+        setState(list.length || before ? 'ready' : 'hidden');
       }
     } catch (error) {
       if (current !== generation.current) return;
@@ -58,6 +63,15 @@ export default function HflChinaPhotos({ packageId, hasLegacy }) {
           </button>
         ))}
       </div>
+      {(history.length > 0 || next) && state === 'ready' && (
+        <nav aria-label="Warehouse photo pages" className="mt-3 flex justify-between text-sm text-blue-700">
+          <button type="button" disabled={!history.length} className="disabled:opacity-40"
+            onClick={() => load(null, history.slice(0, -1))}>Previous</button>
+          <span aria-live="polite">Page {history.length + 1}</span>
+          <button type="button" disabled={!next} className="disabled:opacity-40"
+            onClick={() => load(null, [...history, next])}>Next</button>
+        </nav>
+      )}
       <dialog ref={dialog} aria-label="Warehouse photo" className="m-auto max-w-[94vw] rounded-xl p-3 backdrop:bg-slate-900/70"
         onClose={() => { generation.current++; setLarge(null); }}>
         <div className="mb-2 flex justify-end">

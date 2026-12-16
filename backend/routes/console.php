@@ -12,3 +12,12 @@ if (config('hfl_erpnext_auto.enabled', false)) {
         ->withoutOverlapping(60)
         ->appendOutputTo(storage_path('logs/hfl-erpnext-pipeline.log'));
 }
+
+if (app()->environment(['testing', 'staging']) && config('hfl_exchange.schedule') === true) {
+    if (config('hfl_media.enabled') === true) {
+        Schedule::command('hfl:china-media --limit=5')->everyMinute()->withoutOverlapping(30);
+    }
+    if (config('hfl_exchange.push') === true && config('china_customer_sync.enabled') === true) {
+        Schedule::command('hfl:pending-customers')->everyFiveMinutes()->withoutOverlapping(30);
+    }
+}

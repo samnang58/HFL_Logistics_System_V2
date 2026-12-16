@@ -29,7 +29,7 @@ class InvoiceController extends CrudController
         'items' => 'required|array|min:1',
         'discount' => 'nullable|numeric|min:0',
         'tax' => 'nullable|numeric|min:0',
-        'due_date' => 'nullable|date',
+        'due_date' => 'nullable|date_format:Y-m-d',
         'meta' => 'nullable|array',
     ];
 
@@ -113,7 +113,7 @@ class InvoiceController extends CrudController
             );
         }
 
-        $data = $request->validate(['due_date' => 'required|date']);
+        $data = $request->validate(['due_date' => 'required|date_format:Y-m-d']);
 
         return DB::transaction(function () use ($data, $id) {
             $invoice = Invoice::where('is_test', false)
@@ -429,7 +429,7 @@ class InvoiceController extends CrudController
             'china_document_review_fee' => 'nullable|numeric|min:0',
             'wood_crating_fee' => 'nullable|numeric|min:0',
             'discount' => 'nullable|numeric|min:0',
-            'due_date' => 'nullable|date',
+            'due_date' => 'nullable|date_format:Y-m-d',
         ]);
 
         return DB::transaction(function () use ($data, $id) {
@@ -1088,7 +1088,7 @@ class InvoiceController extends CrudController
             'warehouse_fee' => 'nullable|numeric|min:0',
             'other_fee' => 'nullable|numeric|min:0',
             'discount' => 'nullable|numeric|min:0',
-            'due_date' => 'nullable|date',
+            'due_date' => 'nullable|date_format:Y-m-d',
         ]);
 
         return DB::transaction(function () use (
@@ -1934,7 +1934,7 @@ class InvoiceController extends CrudController
                 'nullable|numeric|min:0',
             'discount' =>
                 'nullable|numeric|min:0',
-            'due_date' => 'nullable|date',
+            'due_date' => 'nullable|date_format:Y-m-d',
         ]);
 
         foreach ($data['package_ids'] as $reference) {
