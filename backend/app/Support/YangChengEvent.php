@@ -41,7 +41,7 @@ final class YangChengEvent
         self::check((is_int($value) || is_float($value)) && is_finite((float) $value) && $value >= 0);
     }
 
-    private static function utc(mixed $value): string
+    public static function utc(mixed $value): string
     {
         self::check(is_string($value) && preg_match(
             '/\A([1-9][0-9]{3})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\z/D',
@@ -84,11 +84,17 @@ REGEX;
         self::check($stack === []);
     }
 
-    public static function parse(string $raw): array
+    public static function strictJson(string $raw,int $limit): mixed
     {
-        self::check(strlen($raw) <= self::MAX_BYTES);
+        self::check(strlen($raw) <= $limit);
         $decoded = json_decode($raw, false, 16, JSON_THROW_ON_ERROR);
         self::uniqueMembers($raw);
+        return $decoded;
+    }
+
+    public static function parse(string $raw): array
+    {
+        $decoded = self::strictJson($raw,self::MAX_BYTES);
         $event = self::object($decoded, ['schemaVersion','eventId','eventType','occurredAt','payload'], ['waybillNumber']);
         self::check($event['schemaVersion'] === 1 && is_string($event['eventId'])
             && preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/D', $event['eventId']) === 1

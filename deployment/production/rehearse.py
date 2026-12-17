@@ -138,6 +138,14 @@ catch (Throwable $e) { exit(7); }
             'YangCheng customer review marker missing')
         need(('HFL YANGCHENG '+driver.upper()+' LOGISTICS REVIEW PASS').encode() in result.stdout,
             'YangCheng logistics review marker missing')
+    query_test=(ROOT/'backend/tests/HflOffline/yangcheng_query.php').read_bytes()
+    result=subprocess.run(['docker','exec','-i','-e','APP_ENV=testing','-e','HFL_YC_SYNTHETIC_TEST=yes',
+        '-e','DB_CONNECTION=sqlite','-e','DB_DATABASE=:memory:','-e','CACHE_STORE=array',
+        '-e','HFL_YC_QUERY_REVIEW=false','-e','HFL_YC_PHOTO_REVIEW=false','-e','HFL_YC_PHOTO_HOSTS=',
+        backend,'php'],input=query_test,stdout=subprocess.PIPE,timeout=90)
+    print(result.stdout.decode(),end='',flush=True)
+    need(result.returncode==0 and b'HFL YANGCHENG QUERY AND PHOTO DRAFT PASS' in result.stdout,
+         'YangCheng query/photo draft test marker missing')
     testpass=secrets.token_hex(24)
     seed=b'''<?php
 require 'vendor/autoload.php';
