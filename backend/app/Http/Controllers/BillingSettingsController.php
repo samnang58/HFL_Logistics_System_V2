@@ -50,6 +50,7 @@ class BillingSettingsController extends ApiController
 
             if (
                 !File::isFile($stagedPath)
+                || !chmod($stagedPath, 0644)
                 || File::isDirectory($destination)
                 || !File::move($stagedPath, $destination)
             ) {

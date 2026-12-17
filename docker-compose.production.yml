@@ -1,0 +1,83 @@
+name: hfl-production
+x-backend: &backend
+  image: hfl-backend:${HFL_RELEASE:?Set reviewed Git commit}
+  pull_policy: never
+  env_file:
+    - path: ${HFL_APP_ENV_FILE:?Absolute private Laravel environment file}
+      format: raw
+  read_only: true
+  tmpfs:
+    - /tmp:uid=33,gid=33,mode=1777
+    - /app/bootstrap/cache:uid=33,gid=33,mode=0770
+  volumes:
+    - type: bind
+      source: ${HFL_STATE_DIR:?Private state directory}/storage
+      target: /app/storage
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${HFL_STATE_DIR}/billing/assets
+      target: /app/public/assets
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${HFL_MYSQL_CA:?Trusted MySQL CA file}
+      target: /run/hfl/mysql-ca.pem
+      read_only: true
+      bind:
+        create_host_path: false
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+  stop_grace_period: 90s
+  networks: [application]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+services:
+  backend:
+    <<: *backend
+  web:
+    image: hfl-web:${HFL_RELEASE}
+    pull_policy: never
+    environment:
+      HFL_DOMAIN: ${HFL_DOMAIN:?Public DNS hostname}
+    ports:
+      - "80:8080"
+      - "443:8443"
+    volumes:
+      - type: bind
+        source: ${HFL_TLS_DIR:?Directory with TLS certificate and key}
+        target: /run/hfl/tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HFL_STATE_DIR}/billing
+        target: /var/lib/hfl/billing
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on: [backend]
+    networks: [application]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+  worker:
+    <<: *backend
+    profiles: [workers]
+    command: ["php", "artisan", "queue:work", "database", "--queue=default", "--tries=3", "--timeout=60", "--sleep=3"]
+  scheduler:
+    <<: *backend
+    profiles: [workers]
+    command: ["php", "artisan", "schedule:work", "--no-interaction"]
+networks:
+  application:
+    driver: bridge
