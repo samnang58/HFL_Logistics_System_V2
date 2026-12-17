@@ -11,7 +11,7 @@ final class HflReadiness extends Command
     public function handle(): int
     {
         $checks=[
-            'YangCheng draft off'=>config('hfl_yangcheng.monitor')===false && config('hfl_yangcheng.receive')===false && config('hfl_yangcheng.customer_review')===false && config('hfl_yangcheng.logistics_review')===false && config('hfl_yangcheng.query_review')===false
+            'YangCheng draft off'=>config('hfl_yangcheng.integrity_audit')===false && config('hfl_yangcheng.monitor')===false && config('hfl_yangcheng.receive')===false && config('hfl_yangcheng.customer_review')===false && config('hfl_yangcheng.logistics_review')===false && config('hfl_yangcheng.query_review')===false
                 && config('hfl_yangcheng.photo_worker')===false && config('hfl_yangcheng.photo_review')===false && config('hfl_yangcheng.photo_hosts')==='' && config('hfl_yangcheng.inbound_token')==='',
             'PHP'=>PHP_VERSION_ID>=80401 && PHP_INT_SIZE===8,
             'production'=>app()->environment('production') && config('app.debug')===false,

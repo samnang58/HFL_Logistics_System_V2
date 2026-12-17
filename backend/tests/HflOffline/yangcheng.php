@@ -513,6 +513,75 @@ verifyYC(DB::table('hfl_yangcheng_inbox')->count()===6 && DB::table($jobs)->coun
     && DB::table('users')->count()===0 && DB::table('personal_access_tokens')->count()===0,'synthetic monitor fixtures rolled back');
 foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged after monitor '.$table);
 echo "HFL YANGCHENG ".strtoupper($driver)." MONITOR PASS\n";
+// Phase 7A: scan encrypted drafts independently of the lookup index.
+// This detects a missing sole reference, which a keyed lookup alone cannot see.
+$audit=new \App\Support\YangChengIntegrityAudit();
+verifyYC($blocked(fn()=>$audit->inspect()),'integrity audit disabled by default');
+config(['hfl_yangcheng.integrity_audit'=>true]);
+$app->instance('env','production');
+verifyYC($blocked(fn()=>$audit->inspect()),'integrity audit production guard');
+$app->instance('env','testing');
+$auditSnapshot=static fn()=>json_encode([
+    DB::table('hfl_yangcheng_inbox')->orderBy('id')->get(),
+    DB::table('hfl_yangcheng_event_refs')->orderBy('id')->get(),
+    DB::table($jobs)->orderBy('id')->get(),
+],JSON_THROW_ON_ERROR);
+$beforeAudit=$auditSnapshot();
+$healthy=$audit->inspect();
+verifyYC($healthy['result']==='consistent_draft' && $healthy['scan_complete']
+    && $healthy['events_checked']===6 && $healthy['activation_allowed']===false,
+    'complete consistent draft scan never approves activation');
+verifyYC(\Illuminate\Support\Facades\Artisan::call('hfl:yangcheng-integrity-audit')===0
+    && str_contains(\Illuminate\Support\Facades\Artisan::output(),'"activation_allowed":false'),
+    'CLI outputs counts and remains blocked for activation');
+verifyYC($beforeAudit===$auditSnapshot(),'baseline audit read-only');
+DB::beginTransaction();
+try {
+    $receiptId=(int)DB::table('hfl_yangcheng_inbox')->where('event_id',$receipt['eventId'])->value('id');
+    $measureId=(int)DB::table('hfl_yangcheng_inbox')->where('event_id',$measured['eventId'])->value('id');
+    $containerId=(int)DB::table('hfl_yangcheng_inbox')->where('event_id',$container['eventId'])->value('id');
+    $linkId=(int)DB::table('hfl_yangcheng_inbox')->where('event_id',$link['eventId'])->value('id');
+    DB::table('hfl_yangcheng_event_refs')->where('inbox_id',$receiptId)->delete();
+    DB::table('hfl_yangcheng_event_refs')->insert(['inbox_id'=>$linkId,'kind'=>'express','ref_key'=>str_repeat('0',64)]);
+    DB::table('hfl_yangcheng_inbox')->where('id',$measureId)->update(['body_sha256'=>str_repeat('0',64)]);
+    DB::table('hfl_yangcheng_inbox')->where('id',$containerId)->update(['refs_key_tag'=>null]);
+    DB::table($jobs)->where('inbox_id',$photoInbox)->delete();
+    \App\Support\YangChengPhotoJobs::stage($receiptId);
+    $badBefore=$auditSnapshot();
+    $badAudit=$audit->inspect();
+    verifyYC($badAudit['result']==='review_required' && $badAudit['scan_complete']
+        && $badAudit['invalid_events']===1 && $badAudit['key_tag_mismatch']===1
+        && $badAudit['reference_mismatch']===2 && $badAudit['missing_photo_jobs']===1
+        && $badAudit['unexpected_photo_jobs']===1 && !$badAudit['activation_allowed'],
+        'detects missing sole lookup, extra reference, tampering, old tag and misplaced/missing jobs');
+    verifyYC(\Illuminate\Support\Facades\Artisan::call('hfl:yangcheng-integrity-audit')===1,
+        'CLI refuses inconsistent data');
+    $out=\Illuminate\Support\Facades\Artisan::output();
+    verifyYC(!str_contains($out,$receipt['eventId']) && !str_contains($out,$receipt['payload']['expressNo'])
+        && !str_contains($out,'encrypted_event') && !str_contains($out,'ref_key'),'audit emits counts only');
+    verifyYC($auditSnapshot()===$badBefore,'audit never repairs or alters inconsistent evidence');
+
+    // A deliberately oversized synthetic fixture must stop, not claim a partial pass.
+    $seed=(array)DB::table('hfl_yangcheng_inbox')->first();
+    unset($seed['id']);
+    $many=[];
+    for ($i=0;$i<245;$i++) $many[]=array_replace($seed,['event_id'=>(string)\Illuminate\Support\Str::uuid()]);
+    foreach(array_chunk($many,50) as $chunk) DB::table('hfl_yangcheng_inbox')->insert($chunk);
+    $over=$audit->inspect();
+    verifyYC($over['result']==='scan_limit' && $over['events_checked']===0
+        && !$over['scan_complete'] && !$over['activation_allowed'],'above 250 drafts refuses partial approval');
+} finally { DB::rollBack(); }
+DB::beginTransaction();
+try {
+    DB::table($jobs)->delete(); DB::table('hfl_yangcheng_event_refs')->delete(); DB::table('hfl_yangcheng_inbox')->delete();
+    $emptyAudit=$audit->inspect();
+    verifyYC($emptyAudit['result']==='no_evidence' && $emptyAudit['scan_complete']
+        && !$emptyAudit['activation_allowed'],'empty inbox is not evidence of readiness');
+} finally { DB::rollBack(); }
+verifyYC($beforeAudit===$auditSnapshot(),'synthetic audit changes rolled back');
+foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged after audit '.$table);
+echo "HFL YANGCHENG ".strtoupper($driver)." INTEGRITY AUDIT PASS\n";
+
 
 
 if ($driver==='sqlite') {

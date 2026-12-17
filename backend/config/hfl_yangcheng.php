@@ -2,6 +2,7 @@
 
 // Draft v1 receiver. No production or staging activation in this phase.
 return [
+    'integrity_audit' => env('HFL_YC_INTEGRITY_AUDIT', false),
     'monitor' => env('HFL_YC_MONITOR_ENABLED', false),
     'query_review' => env('HFL_YC_QUERY_REVIEW', false),
     'photo_worker' => env('HFL_YC_PHOTO_WORKER', false),
