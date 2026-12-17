@@ -22,9 +22,13 @@ class TelegramPackageNotificationService
         ?string $oldStatus,
         string $eventKey
     ): void {
+        $revision=$package->notification_revision;
+        $owner=$package->customer_id;
+        $status=$package->status;
         $package = $package->fresh();
 
-        if (!$package || !$package->customer_id) {
+        if (!$package || !$package->customer_id || $revision!==$package->notification_revision
+            || $owner!==$package->customer_id || $status!==$package->status) {
             return;
         }
 
@@ -133,6 +137,13 @@ class TelegramPackageNotificationService
                 ]);
             }
 
+            $latest=Package::find($package->id);
+            if (!$latest || $latest->notification_revision!==$revision || $latest->customer_id!==$owner
+                || $latest->status!==$status || !TelegramCustomerLink::where('customer_id',$owner)
+                    ->where('chat_id',$link->chat_id)->exists()) {
+                $log->update(['status'=>'failed','error'=>'Superseded or recipient changed']);
+                return;
+            }
             $photoSent = false;
 
             if ($photoUrl) {

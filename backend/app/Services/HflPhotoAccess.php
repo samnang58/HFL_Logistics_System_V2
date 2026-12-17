@@ -7,7 +7,7 @@ class HflPhotoAccess
 {
     public function enabled(): bool
     {
-        return app()->environment(['staging','testing']) && config('hfl_media.gallery')===true;
+        return \App\Support\HflExchange::allowed() && config('hfl_media.gallery')===true;
     }
 
     public function package(int $id): ?object
@@ -28,7 +28,7 @@ class HflPhotoAccess
 
     public function sign(string $key): string
     {
-        if (!app()->environment('staging') || config('filesystems.disks.s3.driver')!=='s3') {
+        if (!\App\Support\HflExchange::storage() || config('filesystems.disks.s3.driver')!=='s3') {
             throw new \RuntimeException('Signing disabled');
         }
         $url=Storage::disk('s3')->temporaryUrl($key,now()->addSeconds(120));

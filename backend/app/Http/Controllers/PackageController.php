@@ -30,6 +30,10 @@ class PackageController extends CrudController
                 && DB::table('hfl_china_inbox')->where('photo_package_id', $package->id)->exists()) {
                 return response()->json(['message' => 'Review linked China warehouse photos before deletion.'], 409);
             }
+            if ($schema->hasTable('hfl_waybill_links') &&
+                DB::table('hfl_waybill_links')->where('package_id',$package->id)->exists()) {
+                return response()->json(['message'=>'Package has reviewed waybill history.'],409);
+            }
             return parent::destroy($id);
         });
     }

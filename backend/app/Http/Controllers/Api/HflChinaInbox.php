@@ -14,7 +14,7 @@ final class HflChinaInbox
         $reply = fn($code,$state) => response()->json(['state'=>$state],$code)
             ->header('Cache-Control','no-store');
         $secret = (string)config('hfl_exchange.secret');
-        if (!app()->environment(['testing','staging']) || config('hfl_exchange.receive') !== true
+        if (!\App\Support\HflExchange::allowed() || config('hfl_exchange.receive') !== true
             || strlen($secret)<32 || $secret===config('china_customer_sync.token')) {
             return $reply(404,'disabled');
         }
@@ -69,7 +69,7 @@ final class HflChinaInbox
                     'tracking_number'=>$p['tracking_number'],'encrypted_event'=>Crypt::encryptString($raw),
                     'created_at'=>now(),'updated_at'=>now(),
                 ]);
-                if (app()->environment(['testing','staging']) && config('hfl_media.enabled')===true) {
+                if (\App\Support\HflExchange::allowed() && config('hfl_media.enabled')===true) {
                     foreach (array_keys($p['image_urls'] ?? []) as $slot) {
                         DB::table('hfl_china_media')->insert([
                             'event_id'=>$p['event_id'],'slot'=>$slot,'available_at'=>now(),

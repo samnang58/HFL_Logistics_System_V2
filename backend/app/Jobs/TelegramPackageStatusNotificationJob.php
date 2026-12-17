@@ -22,9 +22,18 @@ class TelegramPackageStatusNotificationJob implements ShouldQueue
     public function __construct(
         public int $packageId,
         public ?string $oldStatus,
-        public string $eventKey
+        public string $eventKey,
+        public ?string $revision=null,
+        public ?string $owner=null,
+        public ?string $expectedStatus=null
     ) {
         $this->afterCommit();
+    }
+
+    public function middleware(): array
+    {
+        return [(new \Illuminate\Queue\Middleware\WithoutOverlapping('hfl-telegram-'.$this->packageId))
+            ->releaseAfter(12)->expireAfter(120)];
     }
 
     public function handle(
@@ -32,7 +41,9 @@ class TelegramPackageStatusNotificationJob implements ShouldQueue
     ): void {
         try {
             $package = Package::find($this->packageId);
-            if (!$package) {
+            if (!$package || ($this->revision!==null && ($this->revision!==$package->notification_revision
+                || $this->owner!==$package->customer_id || $this->expectedStatus!==$package->status))
+                || ($this->revision===null && !empty($package->notification_revision))) {
                 return;
             }
             $notifications->notifyStatusChanged(
@@ -51,6 +62,7 @@ class TelegramPackageStatusNotificationJob implements ShouldQueue
     {
         TelegramNotificationLog::query()
             ->where('event_key', $this->eventKey)
+            ->where('status','<>','sent')
             ->update([
                 'status' => 'failed',
                 'error' => 'Telegram notification failed.',

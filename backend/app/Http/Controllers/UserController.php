@@ -40,7 +40,7 @@ class UserController extends ApiController
         'stock.view',
         'selling.view',
         'hr.view',
-        'packages.view',
+        'packages.view', 'packages.photos.all',
         'packages.manage',
         'data_import.manage',
         'customers.view',

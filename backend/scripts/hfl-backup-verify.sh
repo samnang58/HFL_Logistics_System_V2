@@ -13,16 +13,23 @@ umask 077
 [[ -d "$HFL_BACKUP_DIR" && -z "${DOCKER_HOST:-}" && -z "${DOCKER_CONTEXT:-}" ]]
 [[ "$(docker context inspect "$(docker context show)" --format '{{.Endpoints.docker.Host}}')" = unix://* ]]
 image="$(docker image inspect mysql:8.4 --format '{{.Id}}')"
-for tool in age mysqldump mysql gzip openssl; do command -v "$tool" >/dev/null; done
+for tool in python3 age mysqldump mysql gzip openssl; do command -v "$tool" >/dev/null; done
 dir="$(mktemp -d "$HFL_BACKUP_DIR/hfl-XXXXXXXX")"
 printf 'Backup directory %s\n' "$dir"
 src=(--defaults-file="$HFL_BACKUP_CNF" --protocol=TCP --ssl-mode=VERIFY_IDENTITY --ssl-ca="$HFL_BACKUP_CA")
 opts=(--single-transaction --quick --hex-blob --no-tablespaces --set-gtid-purged=OFF --triggers --routines --events --skip-comments --order-by-primary)
 # Require a consistent InnoDB snapshot. Quiesce DDL and writes for the drill.
 [[ "$(mysql "${src[@]}" -NB "$HFL_BACKUP_DB" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND TABLE_TYPE='BASE TABLE' AND ENGINE<>'InnoDB'")" = 0 ]]
+tool="$(cd "$(dirname "$0")" && pwd)/hfl-dump-digest.py"
+[[ -f "$tool" ]]
+# Reject objects not covered by the HFL base-table verifier.
+guard="SELECT (SELECT COUNT(*) FROM information_schema.views WHERE table_schema=DATABASE())+(SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE())+(SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema=DATABASE())+(SELECT COUNT(*) FROM information_schema.events WHERE event_schema=DATABASE())"
+[[ "$(mysql "${src[@]}" -NB "$HFL_BACKUP_DB" -e "$guard")" = 0 ]] || { echo 'Review non-table objects separately'; exit 1; }
+metadata="SELECT HEX(TABLE_NAME),ORDINAL_POSITION,HEX(COLUMN_NAME),HEX(COLUMN_TYPE),IS_NULLABLE,HEX(COLUMN_DEFAULT),CHARACTER_SET_NAME,COLLATION_NAME,HEX(EXTRA),HEX(GENERATION_EXPRESSION),HEX(COLUMN_COMMENT),COLUMN_KEY,CHARACTER_MAXIMUM_LENGTH,CHARACTER_OCTET_LENGTH,NUMERIC_PRECISION,NUMERIC_SCALE,DATETIME_PRECISION,SRS_ID FROM information_schema.columns WHERE table_schema=DATABASE() ORDER BY HEX(TABLE_NAME),ORDINAL_POSITION"
+schema="$(mysql "${src[@]}" -NB "$HFL_BACKUP_DB" -e "$metadata" | openssl dgst -sha256 -r | cut -d' ' -f1)"
 mysqldump "${src[@]}" "${opts[@]}" "$HFL_BACKUP_DB" | gzip -c | age -r "$HFL_BACKUP_RECIPIENT" -o "$dir/snapshot.sql.gz.age"
 decode() { age -d -i "$HFL_RESTORE_IDENTITY" "$dir/snapshot.sql.gz.age" | gzip -dc; }
-digest="$(decode | openssl dgst -sha256 -r | cut -d' ' -f1)"
+digest="$(decode | python3 -I "$tool")"
 # Database name is unchanged inside a new, network-isolated, disposable server.
 MYSQL_ROOT_PASSWORD="$(openssl rand -hex 32)"
 export MYSQL_ROOT_PASSWORD
@@ -38,7 +45,9 @@ for ((i=0;i<100;i++)); do
 done
 sandbox_mysql -e 'SELECT 1' </dev/null >/dev/null
 decode | sandbox_mysql --binary-mode
-restored="$(docker exec "$cid" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqldump -uroot "$@" "$MYSQL_DATABASE"' sh "${opts[@]}" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+[[ "$(sandbox_mysql -e "$guard" </dev/null)" = 0 ]]
+[[ "$(sandbox_mysql -e "$metadata" </dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)" = "$schema" ]] || { echo 'STOP column metadata differs'; exit 1; }
+restored="$(docker exec "$cid" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqldump -uroot "$@" "$MYSQL_DATABASE"' sh "${opts[@]}" | python3 -I "$tool")"
 [[ "$restored" = "$digest" ]] || { echo 'STOP restored dump differs, review before use'; exit 1; }
 sandbox_mysql -e 'SELECT COUNT(*) FROM users; SELECT COUNT(*) FROM customers; SELECT COUNT(*) FROM packages; SELECT COUNT(*) FROM invoices; SELECT COUNT(*) FROM payments;' </dev/null > "$dir/counts.txt"
 docker exec "$cid" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysqlcheck -uroot --check "$MYSQL_DATABASE"' > "$dir/table-check.txt"

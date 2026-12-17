@@ -12,7 +12,7 @@ final class HflChinaMediaWork extends Command
     protected $description='Process a bounded batch of private HFL image jobs';
     public function handle(HflChinaMedia $media): int
     {
-        if (!app()->environment(['testing','staging']) || config('hfl_media.enabled')!==true) {
+        if (!\App\Support\HflExchange::allowed() || config('hfl_media.enabled')!==true) {
             $this->error('Media disabled');
             return 1;
         }

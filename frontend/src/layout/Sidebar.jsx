@@ -4,44 +4,12 @@ import { ChevronDown, ArrowRight } from "lucide-react";
 import { NAV_SECTIONS } from "../data/navigation.js";
 import { useLanguage } from "../i18n/LanguageContext.jsx";
 import { useAuth } from "../auth/AuthContext.jsx";
-import { hasPermission } from "../auth/permissions.js";
-
-const NAV_ITEM_PERMISSIONS = {
-  dashboard: "dashboard.view",
-  "china-sync": "china_sync.view",
-  china: "china_warehouse.view",
-  packages: "packages.view",
-  containers: "containers.view",
-  shipments: "shipments.view",
-  tracking: "tracking.view",
-  cambodia: "cambodia_warehouse.view",
-  billing: "invoice.view",
-  delivery: "deliveries.view",
-  customers: "customers.view",
-  pricing: "pricing.view",
-  finance: "finance.view",
-  invoices: "invoice.view",
-  payments: "payment.view",
-  receipts: "income.view",
-  income: "income.view",
-  expenses: "expenses.view",
-  reports: "report.view",
-  "staff-sales-performance": "report.view",
-  users: "users.manage",
-  roles: "users.manage",
-  settings: "settings.manage",
-  "test-data": "test-data.manage",
-};
+import { canAccessPage, hasPermission } from "../auth/permissions.js";
 
 function canSeeNavigationItem(user, item) {
-  const permission = NAV_ITEM_PERMISSIONS[item.key];
-
-  if (!permission) {
-    return String(user?.role || "").trim().toLowerCase() ===
-      "super admin";
-  }
-
-  return hasPermission(user, permission);
+  if (!item.path || !canAccessPage(user, item.path)) return false;
+  const extra = { receipts: "income.view", income: "income.view", expenses: "expenses.view" };
+  return !extra[item.key] || hasPermission(user, extra[item.key]);
 }
 
 export default function Sidebar({ mobileOpen, setMobileOpen }) {

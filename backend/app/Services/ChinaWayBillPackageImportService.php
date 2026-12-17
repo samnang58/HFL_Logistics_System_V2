@@ -23,7 +23,7 @@ final class ChinaWayBillPackageImportService
         ?callable $onFinalizing = null
     ): array
     {
-        if (!config('hfl_erpnext_auto.china_sync_enabled', false)) {
+        if (config('hfl_exchange.review') === true || !config('hfl_erpnext_auto.china_sync_enabled', false)) {
             throw new \RuntimeException(
                 'China synchronization is disabled.'
             );

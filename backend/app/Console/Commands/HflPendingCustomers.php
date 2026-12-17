@@ -11,10 +11,16 @@ final class HflPendingCustomers extends Command
 
     public function handle(): int
     {
-        if (!app()->environment(['testing', 'staging']) || config('hfl_exchange.schedule') !== true
+        if (!\App\Support\HflExchange::allowed() || config('hfl_exchange.schedule') !== true
             || config('hfl_exchange.push') !== true || config('china_customer_sync.enabled') !== true) {
             return self::FAILURE;
         }
+
+        // A crash after dispatch is ambiguous. Surface it without automatic redelivery.
+        DB::table('customer_sync_logs')->where('status','pending')->where('attempts','>',0)
+            ->whereNull('last_error')->where(function ($q) {
+                $q->whereNull('last_attempt_at')->orWhere('last_attempt_at','<=',now()->subMinutes(10));
+            })->update(['last_error'=>'Delivery uncertain. Verify partner acknowledgement before retry.']);
 
         $failed = false;
         $rows = DB::table('customer_sync_logs')->where('status', 'pending')

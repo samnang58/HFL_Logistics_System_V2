@@ -106,7 +106,7 @@ export function AppUser(){
   {
   title: 'HFL Packages',
   keys: [
-    'packages.view',
+    'packages.view', 'packages.photos.all',
     'packages.manage'
   ]
 },
