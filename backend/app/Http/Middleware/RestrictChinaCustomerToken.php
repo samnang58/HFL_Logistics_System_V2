@@ -14,6 +14,12 @@ final class RestrictChinaCustomerToken
         Request $request,
         Closure $next
     ): Response {
+        // This exact draft receiver validates its own independent opaque token.
+        // Do not resolve it against the staff/customer Sanctum token table.
+        if ($request->isMethod('POST') && $request->path() === 'api/v1/yangcheng/events') {
+            return $next($request);
+        }
+
         $bearer = $request->bearerToken();
 
         if (is_string($bearer) && $bearer !== '') {
@@ -27,8 +33,10 @@ final class RestrictChinaCustomerToken
                 $exportPath = 'api/partner/china/customer-codes';
                 $validatePath = 'api/partner/china/customers/validate';
 
+                // Resolve the monitor's bearer owner before auth/throttle: customers
+                // have their own token model, not a staff authentication identity.
                 if (
-                    in_array($path, [$exportPath, $validatePath], true) &&
+                    in_array($path, [$exportPath, $validatePath, 'api/v1/china-sync/yangcheng-monitor'], true) &&
                     !($owner instanceof User)
                 ) {
                     return $this->forbidden();

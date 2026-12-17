@@ -54,6 +54,10 @@ env=dict(s.split('=',1) for s in (HERE/'.env.production.example').read_text().sp
 check(all(v=='false' for k,v in env.items() if k.startswith('HFL_CN_') and k not in ('HFL_CN_INBOUND_SECRET','HFL_CN_IMAGE_HOST')), 'China switches disabled')
 check(env['CHINA_API_MODE']=='disabled' and env['TELEGRAM_BOT_TOKEN']==env['AWS_ACCESS_KEY_ID']==''
       and env['HFL_MYSQL_TLS_REQUIRED']=='true' and env['APP_DEBUG']=='false', 'no integration credentials and debug disabled')
+check(env['HFL_YC_INTEGRITY_AUDIT']=='false' and env['HFL_YC_MONITOR_ENABLED']=='false' and env['HFL_YC_RECEIVE_ENABLED']=='false' and env['HFL_YC_CUSTOMER_REVIEW']=='false' and env['HFL_YC_LOGISTICS_REVIEW']=='false'
+      and env['HFL_YC_PHOTO_WORKER']=='false' and env['HFL_YC_QUERY_REVIEW']=='false' and env['HFL_YC_PHOTO_REVIEW']=='false' and env['HFL_YC_PHOTO_HOSTS']=='' and env['HFL_YC_INBOUND_TOKEN']==''
+      and 'location ^~ /api/v1/yangcheng/' in nginx and 'location = /api/v1/china-sync/yangcheng-monitor { return 404; }' in nginx and 'PASS YangCheng POST blocked' in health,
+      'YangCheng draft disabled and production web boundary blocked')
 check('**/.env' in (ROOT/'Dockerfile.production.dockerignore').read_text(),'build context excludes secrets')
 if shutil.which('node'):
     files=sorted((ROOT/'frontend/tests').glob('*.test.mjs'))+sorted((ROOT/'tests').glob('*.test.mjs'))

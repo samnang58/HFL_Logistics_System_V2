@@ -21,6 +21,7 @@ COPY backend/routes ./routes
 COPY backend/resources ./resources
 COPY backend/public/index.php ./public/index.php
 COPY backend/artisan ./artisan
+RUN chmod -R u=rwX,go=rX app bootstrap config database routes resources public artisan composer.json composer.lock vendor
 RUN COMPOSER_ALLOW_SUPERUSER=1 composer dump-autoload --no-dev --optimize --no-scripts --no-plugins \
  && composer --no-plugins --no-scripts check-platform-reqs --no-dev \
  && mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs storage/app/private storage/app/public bootstrap/cache public/assets \
@@ -29,6 +30,7 @@ COPY deployment/production/php.ini /usr/local/etc/php/conf.d/99-hfl.ini
 COPY deployment/production/backend-entrypoint.sh /usr/local/bin/hfl-entrypoint
 RUN chmod 0755 /usr/local/bin/hfl-entrypoint
 USER www-data
+RUN test -r config/database.php && test -r composer.json && php -l config/database.php
 ENTRYPOINT ["/usr/local/bin/hfl-entrypoint"]
 CMD ["php-fpm", "-F"]
 

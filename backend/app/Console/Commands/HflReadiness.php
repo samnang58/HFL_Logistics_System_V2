@@ -11,6 +11,8 @@ final class HflReadiness extends Command
     public function handle(): int
     {
         $checks=[
+            'YangCheng draft off'=>config('hfl_yangcheng.integrity_audit')===false && config('hfl_yangcheng.monitor')===false && config('hfl_yangcheng.receive')===false && config('hfl_yangcheng.customer_review')===false && config('hfl_yangcheng.logistics_review')===false && config('hfl_yangcheng.query_review')===false
+                && config('hfl_yangcheng.photo_worker')===false && config('hfl_yangcheng.photo_review')===false && config('hfl_yangcheng.photo_hosts')==='' && config('hfl_yangcheng.inbound_token')==='',
             'PHP'=>PHP_VERSION_ID>=80401 && PHP_INT_SIZE===8,
             'production'=>app()->environment('production') && config('app.debug')===false,
             'origin'=>str_starts_with((string)config('app.url'),'https://'),
@@ -26,6 +28,30 @@ final class HflReadiness extends Command
                 && !empty((DB::selectOne("SHOW SESSION STATUS LIKE 'Ssl_cipher'"))->Value);
             $checks['schema']=Schema::hasTable('hfl_waybill_links') && Schema::hasColumn('packages','notification_revision')
                 && Schema::hasColumn('customer_sync_logs','delivery_key') && Schema::hasColumn('hfl_china_inbox','media_checked_at');
+            $checks['YangCheng inbox']=Schema::hasTable('hfl_yangcheng_inbox') && Schema::hasTable('hfl_yangcheng_event_refs')
+                && Schema::hasColumn('hfl_yangcheng_inbox','refs_key_tag') && Schema::hasTable('hfl_yangcheng_photo_jobs');
+            $checks['finance foreign keys']=true;
+            foreach ([
+                ['incomes','payment_id','payments','id'],
+                ['incomes','invoice_id','invoices','id'],
+                ['incomes','customer_id','customers','customer_id'],
+                ['quotations','customer_id','customers','customer_id'],
+                ['telegram_customer_links','customer_id','customers','customer_id'],
+            ] as [$table,$column,$parent,$key]) {
+                $found=false;
+                foreach (Schema::getForeignKeys($table) as $fk) {
+                    if ($fk['columns']===[$column] && $fk['foreign_table']===$parent && $fk['foreign_columns']===[$key]
+                        && in_array(strtolower($fk['on_delete']),['restrict','no action'],true)
+                        && in_array(strtolower($fk['on_update']),['restrict','no action'],true)) $found=true;
+                }
+                $checks['finance foreign keys']=$checks['finance foreign keys'] && $found;
+            }
+            $checks['unique payment income']=false;
+            foreach (Schema::getIndexes('incomes') as $index) {
+                if ($index['name']==='hfl17_income_payment_unique' && $index['unique'] && $index['columns']===['payment_id']) {
+                    $checks['unique payment income']=true;
+                }
+            }
             $ran=DB::table('migrations')->pluck('migration')->all();
             $checks['ledger']=!array_diff(array_map(fn($path)=>basename($path,'.php'),glob(database_path('migrations/*.php'))),$ran);
         } catch (\Throwable) { $checks['database']=false; }

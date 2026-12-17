@@ -117,6 +117,41 @@ catch (Throwable $e) { exit(7); }
     print('PASS incorrect MySQL hostname rejected',flush=True)
     run('docker','exec',backend,'php','artisan','migrate','--force','--no-interaction')
     run('docker','exec',backend,'php','artisan','hfl:readiness')
+    # Use only the fresh rehearsal DB and a separate in-memory SQLite connection.
+    # Tests are not included in the production image and no real credentials are used.
+    test_source=(ROOT/'backend/tests/HflOffline/yangcheng.php').read_bytes()
+    fixtures=base64.b64encode((ROOT/'backend/tests/HflOffline/yangcheng_events.json').read_bytes()).decode()
+    test_env={**os.environ,'HFL_YC_FIXTURES':fixtures}
+    for driver in ('sqlite','mysql'):
+        args=['docker','exec','-i','-e','APP_ENV=testing','-e','HFL_YC_SYNTHETIC_TEST=yes',
+            '-e','HFL_YC_FIXTURES','-e','HFL_YC_INTEGRITY_AUDIT=false','-e','HFL_YC_MONITOR_ENABLED=false','-e','HFL_YC_PHOTO_WORKER=false','-e','CACHE_STORE=array','-e','SESSION_DRIVER=array',
+            '-e','HFL_YC_RECEIVE_ENABLED=false','-e','HFL_YC_CUSTOMER_REVIEW=false','-e','HFL_YC_LOGISTICS_REVIEW=false','-e','HFL_YC_INBOUND_TOKEN=',
+            '-e','DB_CONNECTION='+driver]
+        if driver=='sqlite':
+            args+=['-e','DB_DATABASE=:memory:']
+        result=subprocess.run([*args,backend,'php'],input=test_source,env=test_env,check=False,
+            stdout=subprocess.PIPE,timeout=90)
+        print(result.stdout.decode(),end='',flush=True)
+        need(result.returncode==0 and ('HFL YANGCHENG '+driver.upper()+' INBOX PASS').encode() in result.stdout,
+            'YangCheng inbox test marker missing')
+        need(('HFL YANGCHENG '+driver.upper()+' CUSTOMER REVIEW PASS').encode() in result.stdout,
+            'YangCheng customer review marker missing')
+        need(('HFL YANGCHENG '+driver.upper()+' LOGISTICS REVIEW PASS').encode() in result.stdout,
+            'YangCheng logistics review marker missing')
+        need(('HFL YANGCHENG '+driver.upper()+' PHOTO WORKER PASS').encode() in result.stdout,
+            'YangCheng photo worker marker missing')
+        need(('HFL YANGCHENG '+driver.upper()+' MONITOR PASS').encode() in result.stdout,
+            'YangCheng staff monitor marker missing')
+        need(('HFL YANGCHENG '+driver.upper()+' INTEGRITY AUDIT PASS').encode() in result.stdout,
+            'YangCheng draft integrity audit marker missing')
+    query_test=(ROOT/'backend/tests/HflOffline/yangcheng_query.php').read_bytes()
+    result=subprocess.run(['docker','exec','-i','-e','APP_ENV=testing','-e','HFL_YC_SYNTHETIC_TEST=yes',
+        '-e','DB_CONNECTION=sqlite','-e','DB_DATABASE=:memory:','-e','CACHE_STORE=array',
+        '-e','HFL_YC_QUERY_REVIEW=false','-e','HFL_YC_PHOTO_REVIEW=false','-e','HFL_YC_PHOTO_HOSTS=',
+        backend,'php'],input=query_test,stdout=subprocess.PIPE,timeout=90)
+    print(result.stdout.decode(),end='',flush=True)
+    need(result.returncode==0 and b'HFL YANGCHENG QUERY AND PHOTO DRAFT PASS' in result.stdout,
+         'YangCheng query/photo draft test marker missing')
     testpass=secrets.token_hex(24)
     seed=b'''<?php
 require 'vendor/autoload.php';
@@ -172,6 +207,7 @@ foreach (['admin'=>'Super Admin','sales'=>'Sales'] as $name=>$role) {
         expected=200 if name=='admin' else 403
         need(req(needle+'/users',token=token)[0]==expected,'role access mismatch')
         need(req(needle+'/china-sync/exchange-summary',token=token)[0]==(404 if name=='admin' else 403),'disabled exchange/permission mismatch')
+        need(req(needle+'/china-sync/yangcheng-monitor',token=token)[0]==404,'production YangCheng monitor not blocked')
         if name=='admin':
             # A synthetic non-payment test image, not a real QR.
             def chunk(kind,data):
