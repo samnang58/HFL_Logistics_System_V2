@@ -124,7 +124,7 @@ catch (Throwable $e) { exit(7); }
     test_env={**os.environ,'HFL_YC_FIXTURES':fixtures}
     for driver in ('sqlite','mysql'):
         args=['docker','exec','-i','-e','APP_ENV=testing','-e','HFL_YC_SYNTHETIC_TEST=yes',
-            '-e','HFL_YC_FIXTURES','-e','CACHE_STORE=array','-e','SESSION_DRIVER=array',
+            '-e','HFL_YC_FIXTURES','-e','HFL_YC_PHOTO_WORKER=false','-e','CACHE_STORE=array','-e','SESSION_DRIVER=array',
             '-e','HFL_YC_RECEIVE_ENABLED=false','-e','HFL_YC_CUSTOMER_REVIEW=false','-e','HFL_YC_LOGISTICS_REVIEW=false','-e','HFL_YC_INBOUND_TOKEN=',
             '-e','DB_CONNECTION='+driver]
         if driver=='sqlite':
@@ -138,6 +138,8 @@ catch (Throwable $e) { exit(7); }
             'YangCheng customer review marker missing')
         need(('HFL YANGCHENG '+driver.upper()+' LOGISTICS REVIEW PASS').encode() in result.stdout,
             'YangCheng logistics review marker missing')
+        need(('HFL YANGCHENG '+driver.upper()+' PHOTO WORKER PASS').encode() in result.stdout,
+            'YangCheng photo worker marker missing')
     query_test=(ROOT/'backend/tests/HflOffline/yangcheng_query.php').read_bytes()
     result=subprocess.run(['docker','exec','-i','-e','APP_ENV=testing','-e','HFL_YC_SYNTHETIC_TEST=yes',
         '-e','DB_CONNECTION=sqlite','-e','DB_DATABASE=:memory:','-e','CACHE_STORE=array',

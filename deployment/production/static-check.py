@@ -55,7 +55,7 @@ check(all(v=='false' for k,v in env.items() if k.startswith('HFL_CN_') and k not
 check(env['CHINA_API_MODE']=='disabled' and env['TELEGRAM_BOT_TOKEN']==env['AWS_ACCESS_KEY_ID']==''
       and env['HFL_MYSQL_TLS_REQUIRED']=='true' and env['APP_DEBUG']=='false', 'no integration credentials and debug disabled')
 check(env['HFL_YC_RECEIVE_ENABLED']=='false' and env['HFL_YC_CUSTOMER_REVIEW']=='false' and env['HFL_YC_LOGISTICS_REVIEW']=='false'
-      and env['HFL_YC_QUERY_REVIEW']=='false' and env['HFL_YC_PHOTO_REVIEW']=='false' and env['HFL_YC_PHOTO_HOSTS']=='' and env['HFL_YC_INBOUND_TOKEN']==''
+      and env['HFL_YC_PHOTO_WORKER']=='false' and env['HFL_YC_QUERY_REVIEW']=='false' and env['HFL_YC_PHOTO_REVIEW']=='false' and env['HFL_YC_PHOTO_HOSTS']=='' and env['HFL_YC_INBOUND_TOKEN']==''
       and 'location ^~ /api/v1/yangcheng/' in nginx and 'PASS YangCheng POST blocked' in health,
       'YangCheng draft disabled and production web boundary blocked')
 check('**/.env' in (ROOT/'Dockerfile.production.dockerignore').read_text(),'build context excludes secrets')

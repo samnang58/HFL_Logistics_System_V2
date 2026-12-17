@@ -23,6 +23,7 @@ Http::preventStrayRequests();
 if ($driver==='sqlite') {
     (require 'database/migrations/2026_12_17_150000_create_hfl_yangcheng_inbox.php')->up();
     (require 'database/migrations/2026_12_17_160000_create_hfl_yangcheng_event_refs.php')->up();
+    (require 'database/migrations/2026_12_17_170000_create_hfl_yangcheng_photo_jobs.php')->up();
 }
 verifyYC(DB::table('hfl_yangcheng_inbox')->count()===0, 'empty inbox');
 $business = ['customers','packages','containers','shipments','invoices','payments','incomes','hfl_china_inbox','hfl_china_media','customer_sync_logs'];
@@ -108,6 +109,7 @@ verifyYC((string)$utc==='2026-12-05 06:30:00.123456','UTC with microseconds');
 $bad=$measured; $bad['payload']['weightKg']=99;
 verifyYC($status($send($bad,$token),409),'same eventId different body conflict');
 verifyYC(DB::table('hfl_yangcheng_inbox')->count()===6, 'exact six events after retries and conflict');
+verifyYC(DB::table('hfl_yangcheng_photo_jobs')->count()===1 && DB::table('hfl_yangcheng_photo_jobs')->value('state')==='pending_review','one durable photo draft even with worker off and replay');
 verifyYC(DB::table('hfl_yangcheng_event_refs')->count()===10,'atomic unique references for six events');
 verifyYC(DB::table('hfl_yangcheng_event_refs')->where('ref_key',$container['payload']['insideNo'])->count()===0,'index contains no raw container number');
 foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged '.$table);
@@ -274,7 +276,134 @@ verifyYC($refsBefore===json_encode(DB::table('hfl_yangcheng_event_refs')->orderB
     && $rowsBefore===json_encode(DB::table('hfl_yangcheng_inbox')->orderBy('id')->get(),JSON_THROW_ON_ERROR),'synthetic logistics changes rolled back');
 foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged operational '.$table);
 echo "HFL YANGCHENG ".strtoupper($driver)." LOGISTICS REVIEW PASS\n";
+// Phase 5A: fixture transports and local private object sink; no actual HTTP or cloud.
+$jobs=\App\Support\YangChengPhotoJobs::TABLE;
+$jobRow=static fn(int $id)=>DB::table($jobs)->where('id',$id)->first();
+$photoEvent=$by['PackagePhotoChanged'];
+$photoInbox=(int)DB::table('hfl_yangcheng_inbox')->where('event_id',$photoEvent['eventId'])->value('id');
+$job=(int)DB::table($jobs)->where('inbox_id',$photoInbox)->value('id');
+$clock=new DateTimeImmutable('2026-12-17T10:00:00Z');
+$worker=new \App\Support\YangChengPhotoWorker(function() use (&$clock) { return $clock; });
+$advance=static function(int $seconds) use (&$clock) { $clock=$clock->modify('+'.$seconds.' seconds'); };
+$blocked=static function(callable $f): bool { try { $f(); return false; } catch (RuntimeException) { return true; } };
+verifyYC($blocked(fn()=>\App\Support\YangChengPhotoJobs::queueFixture($job)),'photo worker disabled by default');
+config(['hfl_yangcheng.photo_worker'=>true,'hfl_yangcheng.query_review'=>true,
+    'hfl_yangcheng.photo_review'=>true,'hfl_yangcheng.photo_hosts'=>'media.example.com']);
+$app->instance('env','production');
+verifyYC($blocked(fn()=>\App\Support\YangChengPhotoJobs::recoverMissing()),'photo worker blocked in production');
+$app->instance('env','testing');
+$root=sys_get_temp_dir().'/hfl-yc-worker-'.bin2hex(random_bytes(8));
+$disk=\Illuminate\Support\Facades\Storage::build(['driver'=>'local','root'=>$root,
+    'visibility'=>'private','directory_visibility'=>'private','throw'=>true]);
+$im=imagecreatetruecolor(640,480);
+imagefill($im,0,0,imagecolorallocate($im,40,90,140));
+ob_start(); imagepng($im); $png=ob_get_clean(); unset($im);
+$url='https://media.example.com/fixture.jpg';
+$reply=static fn(array $urls)=>['status'=>200,'contentType'=>'application/json','body'=>$encode(['data'=>$urls])];
+$queryCount=0; $downloadCount=0; $writes=0;
+$query=static function(string $id) use (&$queryCount,$photoEvent,$reply,$url) {
+    if ($id!==$photoEvent['payload']['expressId']) throw new RuntimeException('Wrong fixture identity');
+    $queryCount++; return $reply([$url]);
+};
+$download=static function(string $source) use ($url,$png,&$downloadCount) {
+    if ($source!==$url) throw new RuntimeException('Wrong fixture URL');
+    $downloadCount++; return $png;
+};
+$store=static function(array $object) use ($disk) { return \App\Support\YangChengPhotoWorker::putFixture($disk,$object); };
+$never=static function() { throw new RuntimeException('Unexpected fixture callback'); };
+DB::beginTransaction();
+try {
+    verifyYC($worker->runOne($job,$never,$never,$never)==='not_claimed','unreviewed job cannot run');
+    DB::table($jobs)->where('id',$job)->delete();
+    verifyYC(\App\Support\YangChengPhotoJobs::recoverMissing()===1 && \App\Support\YangChengPhotoJobs::recoverMissing()===0,
+        'backfills missing old job once without activating it');
+    $job=(int)DB::table($jobs)->where('inbox_id',$photoInbox)->value('id');
+    verifyYC($jobRow($job)->state==='pending_review' && \App\Support\YangChengPhotoJobs::queueFixture($job)
+        && !\App\Support\YangChengPhotoJobs::queueFixture($job),'explicit fixture activation only once');
+    $partial=static function(array $object) use (&$writes,$store) {
+        if (++$writes===2) throw new RuntimeException('simulated failure with private source detail');
+        return $store($object);
+    };
+    verifyYC($worker->runOne($job,$query,$download,$partial)==='retry' && $jobRow($job)->manifest===null
+        && $jobRow($job)->last_error_code==='storage_failed' && (int)$jobRow($job)->attempts===1
+        && count($disk->allFiles('draft'))===1,'partial object failure does not publish manifest');
+    verifyYC($worker->runOne($job,$never,$never,$never)==='not_claimed','retry waits for backoff');
+    $advance(60);
+    verifyYC($worker->runOne($job,$query,$download,$store)==='ready' && $queryCount===2 && $downloadCount===2
+        && (int)$jobRow($job)->attempts===2 && count($disk->allFiles('draft'))===2,'retry refreshes query and reuses verified private object');
+    $manifest=json_decode($jobRow($job)->manifest,true,16,JSON_THROW_ON_ERROR);
+    verifyYC(count($manifest)===2 && !str_contains($jobRow($job)->manifest,$url)
+        && $manifest[0]['kind']==='full' && $manifest[1]['kind']==='thumb','manifest contains only opaque private variant metadata');
+    foreach ($manifest as $m) verifyYC($disk->getVisibility($m['key'])==='private'
+        && hash('sha256',$disk->get($m['key']))===$m['sha256'] && $disk->size($m['key'])===$m['bytes'],'verified stored variant');
+    verifyYC($worker->runOne($job,$never,$never,$never)==='not_claimed','completed job cannot rerun');
+    $fresh=static function() use ($photoEvent,$send,$token,$jobs) {
+        $e=$photoEvent; $e['eventId']=(string)\Illuminate\Support\Str::uuid();
+        verifyYC($send($e,$token)[0]===200,'new fixture photo ACK');
+        $id=(int)DB::table($jobs)->where('inbox_id',DB::table('hfl_yangcheng_inbox')->where('event_id',$e['eventId'])->value('id'))->value('id');
+        verifyYC($id>0 && \App\Support\YangChengPhotoJobs::queueFixture($id),'new fixture job activated');
+        return $id;
+    };
+    $broken=$fresh();
+    $key=$manifest[0]['key']; $saved=$disk->get($key);
+    $disk->put($key,'different bytes','private');
+    verifyYC($worker->runOne($broken,$query,$download,$store)==='retry'
+        && $jobRow($broken)->manifest===null && $disk->get($key)==='different bytes',
+        'existing mismatched object not overwritten or published');
+    $disk->put($key,$saved,'private');
+    $empty=$fresh();
+    verifyYC($worker->runOne($empty,fn()=>$reply([]),$never,$never)==='ready'
+        && json_decode($jobRow($empty)->manifest,true)===[] && count($disk->allFiles('draft'))===2,'empty photo observation never deletes prior objects');
+    $invalid=$fresh();
+    verifyYC($worker->runOne($invalid,$query,fn()=>'not an image',$never)==='failed'
+        && $jobRow($invalid)->last_error_code==='image_invalid','invalid image fails without publication');
+    $limit=$fresh(); $many=[];
+    for ($i=0;$i<11;$i++) $many[]='https://media.example.com/fixture-'.$i.'.jpg';
+    verifyYC($worker->runOne($limit,fn()=>$reply($many),$never,$never)==='failed'
+        && $jobRow($limit)->last_error_code==='limit_exceeded','photo count bounded before download');
+    $retry=$fresh();
+    verifyYC($worker->runOne($retry,$query,$never,$never)==='retry','download failure gets bounded retry');
+    $advance(60);
+    verifyYC($worker->runOne($retry,$query,$never,$never)==='retry','second download failure backs off');
+    $advance(120);
+    verifyYC($worker->runOne($retry,$query,$never,$never)==='failed' && (int)$jobRow($retry)->attempts===3
+        && $jobRow($retry)->manifest===null,'third failed attempt terminates safely');
+    $stale=$fresh();
+    $expired=static function() use ($advance,$reply,$url) { $advance(301); return $reply([$url]); };
+    verifyYC($worker->runOne($stale,$expired,$never,$never)==='lease_lost'
+        && $jobRow($stale)->state==='processing' && $jobRow($stale)->manifest===null,'expired worker cannot publish');
+    verifyYC($worker->runOne($stale,fn()=>$reply([]),$never,$never)==='ready'
+        && (int)$jobRow($stale)->attempts===2,'expired lease recovered once');
+    $replaced=$fresh();
+    $replaceClaim=static function() use ($jobs,$replaced,$reply,$url) {
+        DB::table($jobs)->where('id',$replaced)->update(['claim_id'=>(string)\Illuminate\Support\Str::uuid()]);
+        return $reply([$url]);
+    };
+    verifyYC($worker->runOne($replaced,$replaceClaim,$never,$never)==='lease_lost'
+        && $jobRow($replaced)->manifest===null,'replaced claim cannot publish');
+    $busy=$fresh();
+    DB::table($jobs)->where('id',$busy)->update(['state'=>'processing','attempts'=>1,
+        'claim_id'=>(string)\Illuminate\Support\Str::uuid(),'lease_until'=>$clock->modify('+300 seconds')->format('Y-m-d H:i:s')]);
+    verifyYC($worker->runOne($busy,$never,$never,$never)==='not_claimed','unexpired claim is not stolen');
+    DB::table($jobs)->where('id',$busy)->update(['attempts'=>3]);
+    $advance(301);
+    verifyYC($worker->runOne($busy,$never,$never,$never)==='not_claimed' && $jobRow($busy)->state==='failed'
+        && $jobRow($busy)->last_error_code==='attempts_exhausted','last abandoned attempt terminal');
+} finally {
+    DB::rollBack();
+    $disk->deleteDirectory('draft');
+    if (is_dir($root)) rmdir($root);
+}
+verifyYC(DB::table($jobs)->count()===1 && DB::table($jobs)->value('state')==='pending_review'
+    && DB::table('hfl_yangcheng_inbox')->count()===6,'fixture job changes rolled back');
+foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged after worker '.$table);
+echo "HFL YANGCHENG ".strtoupper($driver)." PHOTO WORKER PASS\n";
+
 if ($driver==='sqlite') {
+    Schema::drop('hfl_yangcheng_photo_jobs');
+    $newPhoto=$photoEvent; $newPhoto['eventId']=(string)\Illuminate\Support\Str::uuid();
+    verifyYC($status($send($newPhoto,$token),503) && DB::table('hfl_yangcheng_inbox')->count()===6
+        && DB::table('hfl_yangcheng_event_refs')->count()===10,'job failure rolls back inbox and references');
     Schema::drop('hfl_yangcheng_event_refs');
     $newReceipt=$receipt; $newReceipt['eventId']=(string)\Illuminate\Support\Str::uuid();
     verifyYC($status($send($newReceipt,$token),503) && DB::table('hfl_yangcheng_inbox')->count()===6,

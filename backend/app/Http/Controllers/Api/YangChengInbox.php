@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Support\{YangChengEvent,YangChengReferences};
+use App\Support\{YangChengEvent,YangChengReferences,YangChengPhotoJobs};
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Crypt, DB};
@@ -58,6 +58,7 @@ final class YangChengInbox
                         'created_at'=>now(), 'updated_at'=>now(),
                     ]);
                     YangChengReferences::insertFor($inboxId,json_decode($raw,true,16,JSON_THROW_ON_ERROR));
+                    if ($event['event_type']==='PackagePhotoChanged') YangChengPhotoJobs::stage($inboxId);
                 });
             } catch (UniqueConstraintViolationException) {
                 // Concurrent retry: the committed row must match the original body.

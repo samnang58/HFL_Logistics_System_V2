@@ -12,7 +12,7 @@ final class HflReadiness extends Command
     {
         $checks=[
             'YangCheng draft off'=>config('hfl_yangcheng.receive')===false && config('hfl_yangcheng.customer_review')===false && config('hfl_yangcheng.logistics_review')===false && config('hfl_yangcheng.query_review')===false
-                && config('hfl_yangcheng.photo_review')===false && config('hfl_yangcheng.photo_hosts')==='' && config('hfl_yangcheng.inbound_token')==='',
+                && config('hfl_yangcheng.photo_worker')===false && config('hfl_yangcheng.photo_review')===false && config('hfl_yangcheng.photo_hosts')==='' && config('hfl_yangcheng.inbound_token')==='',
             'PHP'=>PHP_VERSION_ID>=80401 && PHP_INT_SIZE===8,
             'production'=>app()->environment('production') && config('app.debug')===false,
             'origin'=>str_starts_with((string)config('app.url'),'https://'),
@@ -29,7 +29,7 @@ final class HflReadiness extends Command
             $checks['schema']=Schema::hasTable('hfl_waybill_links') && Schema::hasColumn('packages','notification_revision')
                 && Schema::hasColumn('customer_sync_logs','delivery_key') && Schema::hasColumn('hfl_china_inbox','media_checked_at');
             $checks['YangCheng inbox']=Schema::hasTable('hfl_yangcheng_inbox') && Schema::hasTable('hfl_yangcheng_event_refs')
-                && Schema::hasColumn('hfl_yangcheng_inbox','refs_key_tag');
+                && Schema::hasColumn('hfl_yangcheng_inbox','refs_key_tag') && Schema::hasTable('hfl_yangcheng_photo_jobs');
             $checks['finance foreign keys']=true;
             foreach ([
                 ['incomes','payment_id','payments','id'],
