@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Support\YangChengEvent;
+use App\Support\{YangChengEvent,YangChengReferences};
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Crypt, DB};
@@ -52,10 +52,12 @@ final class YangChengInbox
             }
             try {
                 DB::transaction(static function () use ($event, $raw, $hash) {
-                    DB::table('hfl_yangcheng_inbox')->insert($event + [
+                    $inboxId=DB::table('hfl_yangcheng_inbox')->insertGetId($event + [
                         'body_sha256'=>$hash, 'encrypted_event'=>Crypt::encryptString($raw),
-                        'state'=>'pending_review', 'created_at'=>now(), 'updated_at'=>now(),
+                        'state'=>'pending_review', 'refs_key_tag'=>YangChengReferences::tag(),
+                        'created_at'=>now(), 'updated_at'=>now(),
                     ]);
+                    YangChengReferences::insertFor($inboxId,json_decode($raw,true,16,JSON_THROW_ON_ERROR));
                 });
             } catch (UniqueConstraintViolationException) {
                 // Concurrent retry: the committed row must match the original body.

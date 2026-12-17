@@ -22,6 +22,7 @@ verifyYC(($driver==='sqlite' && DB::connection()->getDatabaseName()===':memory:'
 Http::preventStrayRequests();
 if ($driver==='sqlite') {
     (require 'database/migrations/2026_12_17_150000_create_hfl_yangcheng_inbox.php')->up();
+    (require 'database/migrations/2026_12_17_160000_create_hfl_yangcheng_event_refs.php')->up();
 }
 verifyYC(DB::table('hfl_yangcheng_inbox')->count()===0, 'empty inbox');
 $business = ['customers','packages','containers','shipments','invoices','payments','incomes','hfl_china_inbox','hfl_china_media','customer_sync_logs'];
@@ -107,6 +108,8 @@ verifyYC((string)$utc==='2026-12-05 06:30:00.123456','UTC with microseconds');
 $bad=$measured; $bad['payload']['weightKg']=99;
 verifyYC($status($send($bad,$token),409),'same eventId different body conflict');
 verifyYC(DB::table('hfl_yangcheng_inbox')->count()===6, 'exact six events after retries and conflict');
+verifyYC(DB::table('hfl_yangcheng_event_refs')->count()===10,'atomic unique references for six events');
+verifyYC(DB::table('hfl_yangcheng_event_refs')->where('ref_key',$container['payload']['insideNo'])->count()===0,'index contains no raw container number');
 foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged '.$table);
 // Keep a separate IP for limiter test, repeated valid replay must not duplicate work.
 for ($i=0;$i<30;$i++) {
@@ -191,7 +194,91 @@ try {
 }
 verifyYC(DB::table('customers')->count()===0 && DB::table('hfl_yangcheng_inbox')->count()===6,'synthetic customer review rolled back');
 echo "HFL YANGCHENG ".strtoupper($driver)." CUSTOMER REVIEW PASS\n";
+// Phase 3A: local-only evidence graph, using the indexed six accepted fixture events.
+$logistics=new \App\Support\YangChengLogisticsReview();
+$waybill=$link['waybillNumber'];
+$preview=static function(string $id) use ($logistics): ?array {
+    try { return $logistics->preview($id); } catch (RuntimeException) { return null; }
+};
+verifyYC($preview($waybill)===null,'logistics review disabled by default');
+config(['hfl_yangcheng.logistics_review'=>true]);
+$app->instance('env','production');
+verifyYC($preview($waybill)===null,'no logistics review in production');
+$app->instance('env','testing');
+$baseView=$preview($waybill);
+verifyYC($baseView!==null && $baseView['draftOnly'] && $baseView['approved']===false && $baseView['customerBinding']==='unconfirmed'
+    && $baseView['eta']===null && $baseView['eventCount']===6,'out-of-order six-event projection, no ownership or ETA inferred');
+verifyYC(count($baseView['parcels'])===2 && $baseView['parcels'][0]['expressNo']==='001234567890'
+    && $baseView['parcels'][0]['chinaReceiptObserved']===true && $baseView['parcels'][1]['chinaReceiptObserved']===false,
+    'two parcels, exact tracking and China receipt evidence');
+verifyYC($baseView['parcels'][0]['measurementObservation']['weightKg']===18.5
+    && $baseView['parcels'][0]['measurementObservation']['volumeM3']===0.084
+    && $baseView['parcels'][1]['measurementObservation']===null,'weight and volume observations, absent measurement unknown');
+verifyYC($baseView['parcels'][0]['photoChangeEvents']===1 && $baseView['containers'][0]['insideNo']==='YC-CN-003柜'
+    && !isset($baseView['parcels'][0]['containerId']),'photo notice and complete container suffix, no parcel assignment');
+verifyYC($baseView['trackingObservations'][0]['statusCode']==='YDRK'
+    && $baseView['trackingObservations'][0]['occurredUtc']==='2026-12-05 06:30:00.123456','raw tracking code and UTC, no inferred status');
+verifyYC($preview(strtolower($waybill))['eventCount']===0,'waybill key is exact and case sensitive');
+$code=\Illuminate\Support\Facades\Artisan::call('hfl:yangcheng-logistics-review',['waybill'=>$waybill]);
+$cliOut=\Illuminate\Support\Facades\Artisan::output();
+verifyYC($code===0 && str_contains($cliOut,'"approved":false') && !str_contains($cliOut,'HFL-A001') && !str_contains($cliOut,'棉质T恤'),
+    'CLI draft evidence excludes raw marks and goods name');
+$refsBefore=json_encode(DB::table('hfl_yangcheng_event_refs')->orderBy('id')->get(),JSON_THROW_ON_ERROR);
+$rowsBefore=json_encode(DB::table('hfl_yangcheng_inbox')->orderBy('id')->get(),JSON_THROW_ON_ERROR);
+$preview($waybill);
+verifyYC($refsBefore===json_encode(DB::table('hfl_yangcheng_event_refs')->orderBy('id')->get(),JSON_THROW_ON_ERROR)
+    && $rowsBefore===json_encode(DB::table('hfl_yangcheng_inbox')->orderBy('id')->get(),JSON_THROW_ON_ERROR),'logistics review does not update inbox or references');
+
+DB::beginTransaction();
+try {
+    $accept=static function(array $e) use ($send,$token,$status): string {
+        $e['eventId']=(string)\Illuminate\Support\Str::uuid();
+        verifyYC($status($send($e,$token),200),'synthetic indexed event accepted');
+        return $e['eventId'];
+    };
+    $second=$container; $second['payload']=['containerId'=>'030169','insideNo'=>'YC-CN-004柜'];
+    $accept($second);
+    $other=$second; $other['waybillNumber']='YC-DEMO-OTHER'; $accept($other);
+    $reordered=$link; $reordered['payload']['parcels']=array_reverse($reordered['payload']['parcels']);
+    $accept($reordered);
+    $older=$measured; $older['occurredAt']='2026-12-05T05:00:00Z'; $older['payload']['weightKg']=5; $accept($older);
+    $view=$preview($waybill);
+    verifyYC(count($view['containers'])===2 && !in_array('container_id_conflict',$view['issues'],true)
+        && !in_array('parcel_snapshot_conflict',$view['issues'],true),'multiple containers, shared container and reordered snapshot accepted');
+    verifyYC($view['parcels'][0]['measurementObservation']['weightKg']===18.5,'older measurement does not replace later observation');
+    $otherLink=$link; $otherLink['waybillNumber']='YC-DEMO-OTHER'; $otherLink['payload']['parcels']=[$link['payload']['parcels'][0]]; $accept($otherLink);
+    verifyYC(in_array('express_linked_to_other_waybill',$preview($waybill)['issues'],true),'cross-waybill parcel conflict surfaced');
+    $conflict=$second; $conflict['payload']['insideNo']='YC-CN-CHANGED'; $accept($conflict);
+    verifyYC(in_array('container_id_conflict',$preview($waybill)['issues'],true),'changed container identity surfaced');
+    $tie=$measured; $tie['payload']['weightKg']=19.5; $accept($tie);
+    $view=$preview($waybill);
+    verifyYC(in_array('measurement_time_conflict',$view['issues'],true) && $view['parcels'][0]['measurementObservation']===null,'conflicting measurement suppressed');
+    $changedMarks=$measured; $changedMarks['occurredAt']='2026-12-05T10:00:00Z'; $changedMarks['payload']['marks']='HFL0001'; $accept($changedMarks);
+    verifyYC(in_array('marks_changed',$preview($waybill)['issues'],true),'changed marks require review, no customer transfer');
+    $changedStatus=$by['LogisticsStatusChanged']; $changedStatus['payload']['statusCode']='CHANGED'; $accept($changedStatus);
+    $view=$preview($waybill);
+    verifyYC($view['trackingObservations']===[] && in_array('tracking_event_conflict',$view['issues'],true),'conflicting tracking event not chosen');
+    $changed=$link; array_pop($changed['payload']['parcels']); $accept($changed);
+    $view=$preview($waybill);
+    verifyYC($view['parcels']===[] && in_array('parcel_snapshot_conflict',$view['issues'],true),'conflicting full snapshot cannot pick membership');
+    $id=DB::table('hfl_yangcheng_inbox')->where('event_id',$container['eventId'])->value('id');
+    DB::table('hfl_yangcheng_inbox')->where('id',$id)->update(['refs_key_tag'=>null]);
+    verifyYC($preview($waybill)===null,'pre-index history blocks partial review');
+    DB::table('hfl_yangcheng_inbox')->where('id',$id)->update(['refs_key_tag'=>\App\Support\YangChengReferences::tag()]);
+    DB::table('hfl_yangcheng_event_refs')->where('inbox_id',$id)->where('kind','inside')->delete();
+    verifyYC($preview($waybill)===null,'missing reference on retrieved event blocks review');
+} finally {
+    DB::rollBack();
+}
+verifyYC($refsBefore===json_encode(DB::table('hfl_yangcheng_event_refs')->orderBy('id')->get(),JSON_THROW_ON_ERROR)
+    && $rowsBefore===json_encode(DB::table('hfl_yangcheng_inbox')->orderBy('id')->get(),JSON_THROW_ON_ERROR),'synthetic logistics changes rolled back');
+foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged operational '.$table);
+echo "HFL YANGCHENG ".strtoupper($driver)." LOGISTICS REVIEW PASS\n";
 if ($driver==='sqlite') {
+    Schema::drop('hfl_yangcheng_event_refs');
+    $newReceipt=$receipt; $newReceipt['eventId']=(string)\Illuminate\Support\Str::uuid();
+    verifyYC($status($send($newReceipt,$token),503) && DB::table('hfl_yangcheng_inbox')->count()===6,
+        'index failure rolls back inbox and never ACKs');
     Schema::drop('hfl_yangcheng_inbox');
     verifyYC($status($send($receipt,$token),503),'unavailable storage never acknowledged');
 }

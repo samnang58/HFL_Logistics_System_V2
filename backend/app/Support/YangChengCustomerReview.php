@@ -2,7 +2,7 @@
 
 namespace App\Support;
 
-use Illuminate\Support\Facades\{Crypt, DB};
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -26,21 +26,14 @@ final class YangChengCustomerReview
         if (!$row || $row->event_id !== $eventId || $row->state !== 'pending_review') {
             throw new RuntimeException('Event unavailable for review');
         }
-        $raw = Crypt::decryptString($row->encrypted_event);
-        $event = YangChengEvent::parse($raw);
-        if (!hash_equals($row->body_sha256, hash('sha256', $raw))
-            || $event['event_id'] !== $row->event_id
-            || $event['event_type'] !== $row->event_type
-            || $event['schema_version'] !== (int)$row->schema_version
-            || $event['occurred_utc'] !== (string)$row->occurred_utc) {
-            throw new RuntimeException('Event integrity check failed');
-        }
+        $stored = YangChengStoredEvent::read($row);
+        $event = $stored['metadata'];
         $base = ['eventId'=>$eventId, 'eventType'=>$event['event_type'], 'approved'=>false];
         if ($event['event_type'] !== 'PackageMeasured') {
             return $base + ['result'=>in_array($event['event_type'], ['WarehouseReceived','PackagePhotoChanged'],true)
                 ? 'awaiting_measurement' : 'waybill_review_required'];
         }
-        $marks = json_decode($raw, true, 16, JSON_THROW_ON_ERROR)['payload']['marks'];
+        $marks = $stored['body']['payload']['marks'];
         // Do not trim, uppercase, remove separators, use LIKE, or resolve by username/phone.
         // HFL's actual customer creation rules require a registered prefix.
         if (preg_match('/\A[A-Z0-9]{3,20}\z/D', $marks) !== 1) {
