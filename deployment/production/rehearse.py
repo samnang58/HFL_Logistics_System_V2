@@ -125,7 +125,7 @@ catch (Throwable $e) { exit(7); }
     for driver in ('sqlite','mysql'):
         args=['docker','exec','-i','-e','APP_ENV=testing','-e','HFL_YC_SYNTHETIC_TEST=yes',
             '-e','HFL_YC_FIXTURES','-e','CACHE_STORE=array','-e','SESSION_DRIVER=array',
-            '-e','HFL_YC_RECEIVE_ENABLED=false','-e','HFL_YC_INBOUND_TOKEN=',
+            '-e','HFL_YC_RECEIVE_ENABLED=false','-e','HFL_YC_CUSTOMER_REVIEW=false','-e','HFL_YC_INBOUND_TOKEN=',
             '-e','DB_CONNECTION='+driver]
         if driver=='sqlite':
             args+=['-e','DB_DATABASE=:memory:']
@@ -134,6 +134,8 @@ catch (Throwable $e) { exit(7); }
         print(result.stdout.decode(),end='',flush=True)
         need(result.returncode==0 and ('HFL YANGCHENG '+driver.upper()+' INBOX PASS').encode() in result.stdout,
             'YangCheng inbox test marker missing')
+        need(('HFL YANGCHENG '+driver.upper()+' CUSTOMER REVIEW PASS').encode() in result.stdout,
+            'YangCheng customer review marker missing')
     testpass=secrets.token_hex(24)
     seed=b'''<?php
 require 'vendor/autoload.php';

@@ -63,6 +63,10 @@ verifyYC($status($send($first,str_repeat('0',64)),401), 'wrong bearer');
 verifyYC($status($send($first,$token,null,'?token=not-a-secret'),400), 'query parameters refused');
 verifyYC($status($send($first,$token,null,'','text/plain'),400), 'wrong content type');
 verifyYC($status($send('{',$token),400), 'malformed JSON');
+verifyYC($status($send('{"schemaVersion":1,'.substr($encode($first),1),$token),400), 'duplicate envelope member refused');
+$dup=str_replace('"weightKg":18.5','"weightKg":0,"w\\u0065ightKg":18.5',$encode($first));
+verifyYC($dup!==$encode($first) && $status($send($dup,$token),400), 'escaped duplicate nested member refused');
+
 verifyYC($status($send(str_repeat('x',262145),$token),413), 'bounded body');
 $mutate = static fn(array $e, array $changes) => array_replace($e,$changes);
 verifyYC($status($send($mutate($first,['schemaVersion'=>2]),$token),400), 'unknown schema version');
@@ -110,6 +114,83 @@ for ($i=0;$i<30;$i++) {
 }
 verifyYC($status($send($receipt,$token,'198.51.100.21'),429),'rate limit');
 verifyYC(DB::table('hfl_yangcheng_inbox')->count()===6,'rate-limited replay no write');
+// Phase 2A: exercise the exact-ID review with deliberately synthetic customer rows.
+// All added test rows are rolled back; review itself is read-only.
+if ($driver==='sqlite') {
+    (require 'database/migrations/0001_01_01_000010_create_core_tables.php')->up();
+    (require 'database/migrations/2026_11_14_020258_add_customer_code_to_customers_table.php')->up();
+    (require 'database/migrations/2026_11_17_150000_create_customer_id_prefixes_table.php')->up();
+}
+$review=new \App\Support\YangChengCustomerReview();
+$callReview=static function(string $event) use ($review): ?array {
+    try { return $review->preview($event); } catch (RuntimeException) { return null; }
+};
+verifyYC($callReview($measured['eventId'])===null,'customer review disabled by default');
+config(['hfl_yangcheng.customer_review'=>true]);
+$app->instance('env','production');
+verifyYC($callReview($measured['eventId'])===null,'customer preview disabled in production');
+$app->instance('env','testing');
+verifyYC($callReview($measured['eventId'])['result']==='invalid_hfl_id_format','provider example HFL-A001 not normalized');
+verifyYC($callReview($receipt['eventId'])['result']==='awaiting_measurement','receipt does not imply customer ownership');
+verifyYC($callReview($container['eventId'])['result']==='waybill_review_required','waybill/container does not imply one owner');
+DB::beginTransaction();
+try {
+    $makeCustomer=static function(string $id, ?string $code, string $username, string $status): int {
+        return DB::table('customers')->insertGetId(['customer_id'=>$id,'customer_code'=>$code,
+            'username'=>$username,'status'=>$status,'full_name'=>'Synthetic only','created_at'=>now(),'updated_at'=>now()]);
+    };
+    $active=$makeCustomer('HFL0001','HFL0001','fixtureactive','Active');
+    $inactive=$makeCustomer('HFL0002','HFL0002','fixtureinactive','Inactive');
+    $other=$makeCustomer('HFL0003','HFL0004','fixturemismatch','Active');
+    $username=$makeCustomer('HFL0005','HFL0005','HFL0099','Active');
+    $collision=$makeCustomer('HFL0006','HFL0006','HFL0001','Active');
+    // Remove the synthetic cross-identity collision before checking positive case.
+    $insertEvent=static function(string $marks) use ($measured,$encode): string {
+        $e=$measured;
+        $e['eventId']=(string)\Illuminate\Support\Str::uuid();
+        $e['payload']['marks']=$marks;
+        $e['payload']['goodsName']='Fixture: {braces}, [array], "quote"';
+        $raw=$encode($e);
+        $parsed=\App\Support\YangChengEvent::parse($raw);
+        DB::table('hfl_yangcheng_inbox')->insert($parsed+['body_sha256'=>hash('sha256',$raw),
+            'encrypted_event'=>Crypt::encryptString($raw),'state'=>'pending_review','created_at'=>now(),'updated_at'=>now()]);
+        return $e['eventId'];
+    };
+    $valid=$insertEvent('HFL0001');
+    verifyYC($callReview($valid)['result']==='ambiguous_customer','cross-column collision blocked');
+    DB::table('customers')->where('id',$collision)->delete();
+    $cases=[
+        'HFL0001'=>'candidate_exact','HFL0002'=>'inactive_customer','HFL0003'=>'identity_mismatch',
+        'HFL0004'=>'identity_mismatch','HFL0099'=>'identity_mismatch','HFL9999'=>'unmatched',
+        'HFL-0001'=>'invalid_hfl_id_format','hfl0001'=>'invalid_hfl_id_format',
+        ' HFL0001'=>'invalid_hfl_id_format','ZZZ0001'=>'unregistered_prefix',
+    ];
+    $ids=[];
+    foreach ($cases as $mark=>$expected) $ids[$expected.':'.$mark]=$insertEvent($mark);
+    $snap=static fn()=>json_encode(DB::table('customers')->orderBy('id')->get(),JSON_THROW_ON_ERROR);
+    $beforeReview=$snap();
+    $inboxBefore=json_encode(DB::table('hfl_yangcheng_inbox')->orderBy('id')->get(),JSON_THROW_ON_ERROR);
+    foreach ($cases as $mark=>$expected) {
+        $candidate=$callReview($ids[$expected.':'.$mark]);
+        verifyYC($candidate!==null && $candidate['result']===$expected && $candidate['approved']===false,
+            'read-only candidate '.$expected);
+        if ($expected==='candidate_exact') {
+            verifyYC($candidate['customerPk']===$active && $candidate['customerId']==='HFL0001','exact PK and leading zeros retained');
+        } else verifyYC(!isset($candidate['customerPk']) && !isset($candidate['customerId']),'no customer details for non-match');
+    }
+    $cli=\Illuminate\Support\Facades\Artisan::call('hfl:yangcheng-customer-review',['event'=>$valid]);
+    $out=\Illuminate\Support\Facades\Artisan::output();
+    verifyYC($cli===0 && str_contains($out,'candidate_exact') && str_contains($out,'"approved":false')
+        && !str_contains($out,'fixtureactive') && !str_contains($out,'Synthetic only'),'CLI preview only, no personal fields');
+    verifyYC($beforeReview===$snap() && $inboxBefore===json_encode(DB::table('hfl_yangcheng_inbox')->orderBy('id')->get(),JSON_THROW_ON_ERROR),
+        'customer and inbox rows byte-identical after review');
+    DB::table('hfl_yangcheng_inbox')->where('event_id',$valid)->update(['body_sha256'=>str_repeat('0',64)]);
+    verifyYC($callReview($valid)===null,'modified stored event not trusted');
+} finally {
+    DB::rollBack();
+}
+verifyYC(DB::table('customers')->count()===0 && DB::table('hfl_yangcheng_inbox')->count()===6,'synthetic customer review rolled back');
+echo "HFL YANGCHENG ".strtoupper($driver)." CUSTOMER REVIEW PASS\n";
 if ($driver==='sqlite') {
     Schema::drop('hfl_yangcheng_inbox');
     verifyYC($status($send($receipt,$token),503),'unavailable storage never acknowledged');

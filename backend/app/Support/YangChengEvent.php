@@ -55,10 +55,40 @@ final class YangChengEvent
         return $out;
     }
 
+    /** json_decode accepts repeated object members; reject them, including escaped aliases. */
+    private static function uniqueMembers(string $raw): void
+    {
+        // The document has already passed json_decode syntax and depth checks.
+        // Tokenize only strings and structural punctuation; numbers/literals need no inspection.
+        $pattern = <<<'REGEX'
+~"(?:[^"\\]++|\\.)*"|[{}\[\]:,]~s
+REGEX;
+        self::check(preg_match_all($pattern, $raw, $matches) !== false);
+        $stack = [];
+        $tokens = $matches[0];
+        foreach ($tokens as $i=>$token) {
+            if ($token === '{') {
+                $stack[] = [];
+            } elseif ($token === '[') {
+                $stack[] = null;
+            } elseif ($token === '}' || $token === ']') {
+                array_pop($stack);
+            } elseif (str_starts_with($token, '"') && ($tokens[$i+1] ?? null) === ':') {
+                $last = count($stack)-1;
+                self::check($last >= 0 && is_array($stack[$last]));
+                $key = 'key:'.json_decode($token, true, 2, JSON_THROW_ON_ERROR);
+                self::check(!isset($stack[$last][$key]));
+                $stack[$last][$key] = true;
+            }
+        }
+        self::check($stack === []);
+    }
+
     public static function parse(string $raw): array
     {
         self::check(strlen($raw) <= self::MAX_BYTES);
         $decoded = json_decode($raw, false, 16, JSON_THROW_ON_ERROR);
+        self::uniqueMembers($raw);
         $event = self::object($decoded, ['schemaVersion','eventId','eventType','occurredAt','payload'], ['waybillNumber']);
         self::check($event['schemaVersion'] === 1 && is_string($event['eventId'])
             && preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/D', $event['eventId']) === 1
