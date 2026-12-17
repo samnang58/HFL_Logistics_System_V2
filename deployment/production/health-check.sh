@@ -43,5 +43,9 @@ check 404 /storage/private/test.txt
 check 404 /uploads/test.jpg
 check 404 /index.php
 check 404 /api/partner/china/waybills
+check 404 /api/v1/yangcheng/events
+status="$(curl "${curlargs[@]}" -o "$body" -w '%{http_code}' -H 'Content-Type: application/json' -X POST --data '{}' "$url/api/v1/yangcheng/events")"
+[[ "$status" == 404 ]] || { echo "FAIL YangCheng POST not blocked"; exit 1; }
+echo "PASS YangCheng POST blocked"
 check 404 /api/v1/telegram/webhook
 check 403 /api/v1/packages/1/images

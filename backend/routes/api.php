@@ -856,3 +856,7 @@ Route::get('v1/packages/{id}/china-photos', \App\Http\Controllers\Api\HflChinaPh
 Route::get('v1/china-sync/exchange-summary', \App\Http\Controllers\Api\HflExchangeSummary::class)
     ->middleware(['auth:sanctum','active-staff','permission:china_sync.view','throttle:20,1'])
     ->name('hfl.china.exchange.summary');
+
+// YangCheng v1 draft receiver: dedicated bearer, local/testing only, no operational writes.
+Route::post('v1/yangcheng/events', \App\Http\Controllers\Api\YangChengInbox::class)
+    ->middleware('throttle:30,1')->name('partner.yangcheng.events.receive');

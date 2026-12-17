@@ -11,6 +11,7 @@ final class HflReadiness extends Command
     public function handle(): int
     {
         $checks=[
+            'YangCheng draft off'=>config('hfl_yangcheng.receive')===false && config('hfl_yangcheng.inbound_token')==='',
             'PHP'=>PHP_VERSION_ID>=80401 && PHP_INT_SIZE===8,
             'production'=>app()->environment('production') && config('app.debug')===false,
             'origin'=>str_starts_with((string)config('app.url'),'https://'),
@@ -26,6 +27,7 @@ final class HflReadiness extends Command
                 && !empty((DB::selectOne("SHOW SESSION STATUS LIKE 'Ssl_cipher'"))->Value);
             $checks['schema']=Schema::hasTable('hfl_waybill_links') && Schema::hasColumn('packages','notification_revision')
                 && Schema::hasColumn('customer_sync_logs','delivery_key') && Schema::hasColumn('hfl_china_inbox','media_checked_at');
+            $checks['YangCheng inbox']=Schema::hasTable('hfl_yangcheng_inbox');
             $checks['finance foreign keys']=true;
             foreach ([
                 ['incomes','payment_id','payments','id'],

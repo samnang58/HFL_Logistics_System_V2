@@ -14,6 +14,12 @@ final class RestrictChinaCustomerToken
         Request $request,
         Closure $next
     ): Response {
+        // This exact draft receiver validates its own independent opaque token.
+        // Do not resolve it against the staff/customer Sanctum token table.
+        if ($request->isMethod('POST') && $request->path() === 'api/v1/yangcheng/events') {
+            return $next($request);
+        }
+
         $bearer = $request->bearerToken();
 
         if (is_string($bearer) && $bearer !== '') {
