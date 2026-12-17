@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Income;
+use App\Support\PaymentDecimal;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -28,6 +29,12 @@ class IncomeController extends CrudController
     {
         $data = $request->validate($this->rules);
 
+        $units = PaymentDecimal::units($data['amount']);
+        if ($units === null || $units === 0) {
+            return $this->fail('Income amount must fit positive DECIMAL(15,4).', [], 422);
+        }
+        $data['amount'] = PaymentDecimal::format($units);
+
         // Prevent manually linking Income to an existing Payment.
         if ($request->exists('payment_id')) {
             return $this->fail(
@@ -47,6 +54,14 @@ class IncomeController extends CrudController
         }
 
         return DB::transaction(function () use ($data) {
+            if (isset($data['customer_id'])) {
+                $customer = DB::table('customers')->where('customer_id', $data['customer_id'])
+                    ->lockForUpdate()->first(['customer_id']);
+                if (!$customer || $customer->customer_id !== $data['customer_id']) {
+                    return $this->fail('Use an existing exact Customer ID.', [], 422);
+                }
+            }
+
             $income = Income::create(array_merge($data, [
                 'income_no' => 'TMP-INC-' . Str::uuid(),
             ]));

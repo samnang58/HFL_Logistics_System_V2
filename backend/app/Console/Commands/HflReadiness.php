@@ -26,6 +26,28 @@ final class HflReadiness extends Command
                 && !empty((DB::selectOne("SHOW SESSION STATUS LIKE 'Ssl_cipher'"))->Value);
             $checks['schema']=Schema::hasTable('hfl_waybill_links') && Schema::hasColumn('packages','notification_revision')
                 && Schema::hasColumn('customer_sync_logs','delivery_key') && Schema::hasColumn('hfl_china_inbox','media_checked_at');
+            $checks['finance foreign keys']=true;
+            foreach ([
+                ['incomes','payment_id','payments','id'],
+                ['incomes','invoice_id','invoices','id'],
+                ['incomes','customer_id','customers','customer_id'],
+                ['quotations','customer_id','customers','customer_id'],
+                ['telegram_customer_links','customer_id','customers','customer_id'],
+            ] as [$table,$column,$parent,$key]) {
+                $found=false;
+                foreach (Schema::getForeignKeys($table) as $fk) {
+                    if ($fk['columns']===[$column] && $fk['foreign_table']===$parent && $fk['foreign_columns']===[$key]
+                        && in_array(strtolower($fk['on_delete']),['restrict','no action'],true)
+                        && in_array(strtolower($fk['on_update']),['restrict','no action'],true)) $found=true;
+                }
+                $checks['finance foreign keys']=$checks['finance foreign keys'] && $found;
+            }
+            $checks['unique payment income']=false;
+            foreach (Schema::getIndexes('incomes') as $index) {
+                if ($index['name']==='hfl17_income_payment_unique' && $index['unique'] && $index['columns']===['payment_id']) {
+                    $checks['unique payment income']=true;
+                }
+            }
             $ran=DB::table('migrations')->pluck('migration')->all();
             $checks['ledger']=!array_diff(array_map(fn($path)=>basename($path,'.php'),glob(database_path('migrations/*.php'))),$ran);
         } catch (\Throwable) { $checks['database']=false; }

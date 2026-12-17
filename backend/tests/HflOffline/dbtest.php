@@ -19,6 +19,8 @@ if (($argv[1]??'')!=='restore') {
     verify(!Schema::hasTable('migrations'),'fresh schema only');
     $file='database/migrations/2026_12_16_150000_hfl_integrity.php';
     $phase='database/migrations/2026_12_16_160000_hfl_phase_one.php';
+    $finance='database/migrations/2026_12_17_120000_hfl_finance_integrity.php';
+    rename($finance,'finance.php');
     rename($phase,'phase.php');
     rename($file,'pending.php');
     try {
@@ -50,6 +52,43 @@ if (($argv[1]??'')!=='restore') {
     DB::table('hfl_china_inbox')->insert(['event_id'=>$uuid,'customer_pk'=>101,'photo_package_id'=>102,
         'tracking_number'=>'TRACK','body_hash'=>str_repeat('a',64),'encrypted_event'=>Crypt::encryptString('sample')]);
     DB::table('hfl_china_media')->insert(['event_id'=>$uuid,'slot'=>0,'available_at'=>now()]);
+
+    // Preflight on deliberately bad synthetic rows, before constraints are added.
+    try {
+        $financeMigration=require 'finance.php';
+        $blockedFinance=function($reason) use($financeMigration) {
+            try { $financeMigration->inspectData(); } catch (RuntimeException $e) {
+                if (str_contains($e->getMessage(),$reason)) { verify(true,'finance preflight rejects '.$reason); return; }
+                throw $e;
+            }
+            throw new RuntimeException('Finance preflight accepted invalid data');
+        };
+        $fixture=['payment_id'=>'105','invoice_id'=>'104','customer_id'=>'HFL001','amount'=>0];
+        $bad=DB::table('incomes')->insertGetId(array_replace($fixture,['payment_id'=>'999999']));
+        $blockedFinance('incomes.payment_id');
+        DB::table('incomes')->where('id',$bad)->update(['payment_id'=>'0105']);
+        $blockedFinance('incomes.payment_id');
+        DB::table('incomes')->where('id',$bad)->update(['payment_id'=>'105','invoice_id'=>'999999']);
+        $blockedFinance('incomes.invoice_id');
+        DB::table('incomes')->where('id',$bad)->update(['invoice_id'=>'104','customer_id'=>'MISSING']);
+        $blockedFinance('incomes.customer_id');
+        DB::table('incomes')->where('id',$bad)->update(['customer_id'=>'HFL001','amount'=>1]);
+        $blockedFinance('payment-linked income mismatch');
+        DB::table('incomes')->where('id',$bad)->update(['amount'=>0]);
+        $dup=DB::table('incomes')->insertGetId($fixture);
+        $blockedFinance('duplicate incomes.payment_id');
+        DB::table('incomes')->whereIn('id',[$bad,$dup])->delete();
+        $qt=DB::table('quotations')->insertGetId(['customer_id'=>'MISSING']);
+        $blockedFinance('quotations.customer_id');
+        DB::table('quotations')->where('id',$qt)->delete();
+        $tg=DB::table('telegram_customer_links')->insertGetId(['customer_id'=>'MISSING','chat_id'=>'synthetic-1']);
+        $blockedFinance('telegram_customer_links.customer_id');
+        DB::table('telegram_customer_links')->where('id',$tg)->update(['customer_id'=>'HFL001']);
+        $financeMigration->inspectData();
+        verify(true,'finance preflight accepts consistent data');
+    } finally {
+        rename('finance.php',$finance);
+    }
     verify(Artisan::call('migrate',['--force'=>true])===0,'integrity migration');
     $controller=new CustomerController;
     verify($controller->destroy(101)->status()===409,'customer delete guard');
@@ -106,6 +145,38 @@ if (($argv[1]??'')!=='restore') {
     verify($match('USD',true)===0 && $match('USD',true)===0 && DB::table('cash_transactions')->count()===1
         && DB::table('cash_transactions')->where('reference_type','Payment')->where('reference_id',105)->count()===1,'cash reconciliation without duplicate income');
     verify(Artisan::call('hfl:cash-review')===0,'reconciliation summary');
+
+    // This synthetic payment was inserted through Query Builder above.
+    // Complete its matching invoice and income before testing the normal API.
+    DB::table('invoices')->where('id',104)->update(['grand_total'=>'12.5000','paid_amount'=>'12.5000','outstanding'=>0]);
+    DB::table('incomes')->insert(['payment_id'=>105,'invoice_id'=>104,'customer_id'=>'HFL001',
+        'amount'=>'12.5000','received_at'=>$day,'income_no'=>'SYNTHETIC-INC-1']);
+    $invoice=DB::table('invoices')->insertGetId(['invoice_no'=>'SYNTHETIC-INV-2','customer_id'=>'HFL001',
+        'grand_total'=>'20.0000','paid_amount'=>0,'outstanding'=>'20.0000','status'=>'Unpaid']);
+    $payment=['invoice_id'=>$invoice,'amount'=>'5.1250','method'=>'Cash','idempotency_key'=>'synthetic-payment-2','paid_at'=>$day];
+    $pc=new \App\Http\Controllers\PaymentController;
+    $post=fn()=> $pc->store(Request::create('/payments','POST',$payment));
+    verify($post()->status()===200 && $post()->status()===200,'payment transaction and idempotent retry');
+    $pid=DB::table('payments')->where('idempotency_key','synthetic-payment-2')->value('id');
+    verify(DB::table('incomes')->where('payment_id',$pid)->count()===1
+        && \App\Support\PaymentDecimal::units(DB::table('invoices')->where('id',$invoice)->value('outstanding'))===148750,
+        'one payment-linked income and exact invoice balance');
+    $ic=new \App\Http\Controllers\IncomeController;
+    $manual=['customer_id'=>'HFL001','amount'=>'1.2500','category'=>'Synthetic manual income','received_at'=>$day];
+    $manualPost=fn($data)=>$ic->store(Request::create('/income','POST',$data));
+    verify($manualPost(array_replace($manual,['customer_id'=>'MISSING']))->status()===422,'reject unknown income customer');
+    verify($manualPost(array_replace($manual,['amount'=>'0.00001']))->status()===422,'reject income precision overflow');
+    verify($manualPost($manual+['payment_id'=>$pid])->status()===422,'reject manual payment link');
+    verify($manualPost($manual)->status()===200 && $manualPost($manual)->status()===200
+        && DB::table('incomes')->whereNull('payment_id')->count()===2,'multiple independent manual incomes retain NULL payment IDs');
+    verify(Artisan::call('hfl:finance-integrity')===0,'read-only finance integrity summary');
+    $manualId=DB::table('incomes')->whereNull('payment_id')->value('id');
+    DB::table('incomes')->where('id',$manualId)->update(['received_at'=>'2026-02-30 10:00:00']);
+    verify(Artisan::call('hfl:finance-integrity')===1
+        && DB::table('incomes')->where('id',$manualId)->value('received_at')==='2026-02-30 10:00:00',
+        'timestamp audit detects invalid data without repair');
+    DB::table('incomes')->where('id',$manualId)->update(['received_at'=>$day]);
+
     $job=new \App\Jobs\TelegramPackageStatusNotificationJob(102,null,'old','stale-revision','HFL001','Old');
     $job->handle(new class extends \App\Services\Telegram\TelegramPackageNotificationService {
         public function __construct(){}
@@ -126,6 +197,28 @@ foreach (['packages'=>['customer_id'],'payments'=>['invoice_id','customer_id'],'
         verify($blocked,"foreign key $table.$column");
     }
 }
+// Run after both initial migration and restore; test constraint enforcement on populated rows.
+foreach ([
+    ['incomes','payment_id'],['incomes','invoice_id'],['incomes','customer_id'],
+    ['quotations','customer_id'],['telegram_customer_links','customer_id']
+] as [$table,$column]) {
+    $blocked=false;
+    $row=DB::table($table)->whereNotNull($column)->value('id');
+    verify($row!==null,"phase2 populated $table.$column");
+    try { DB::table($table)->where('id',$row)->update([$column=>'999999']); }
+    catch (\Illuminate\Database\QueryException $e) { $blocked=($e->errorInfo[0]??'')==='23000'; }
+    verify($blocked,"phase2 foreign key $table.$column");
+}
+$blocked=false;
+try { DB::table('incomes')->insert(['payment_id'=>105,'invoice_id'=>104,'customer_id'=>'HFL001','amount'=>'12.5000']); }
+catch (\Illuminate\Database\QueryException $e) { $blocked=($e->errorInfo[0]??'')==='23000'; }
+verify($blocked,'phase2 unique payment income');
+verify(DB::table('incomes')->where('payment_id',105)->count()===1
+    && DB::table('telegram_customer_links')->where('customer_id','HFL001')->count()===1,
+    'finance and Telegram data preserved');
+(require 'database/migrations/2026_12_17_120000_hfl_finance_integrity.php')->inspectData();
+verify(Artisan::call('hfl:finance-integrity')===0,'phase2 audit after schema/restore');
+
 verify(Schema::getColumnType('packages','eta')==='date' && DB::table('packages')->where('id',102)->value('eta')==='2028-02-29','date and leap day');
 verify(DB::table('hfl_waybill_links')->count()===1 && DB::table('container_packages')->count()===1
     && DB::table('packages')->where('china_waybill_number','CN-PHASE1')->where('customer_id','HFL001')->where('eta','2026-11-30')->count()===1,'waybill mapping preserved');
