@@ -16,7 +16,7 @@ final class HflChinaPhotos
             || !$user->hasPermission('packages.view') || !preg_match('/^[1-9][0-9]{0,17}$/D',$id)) return $reply([],404);
         $p=$access->package((int)$id);
         $role=strtolower(trim((string)$user->role));
-        if (!$p || ($role!=='super admin' && !($role==='sales' && (int)$user->id>0
+        if (!$p || ($role!=='super admin' && !$user->hasPermission('packages.photos.all') && !($role==='sales' && (int)$user->id>0
             && (int)$p->customer->sales_owner_id===(int)$user->id))) return $reply([],404);
         $photo=$request->query('photo');
         if ($photo!==null && (!is_string($photo) || !preg_match('/^[1-9][0-9]{0,17}$/D',$photo))) return $reply([],422);

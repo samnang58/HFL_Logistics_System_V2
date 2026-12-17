@@ -76,7 +76,7 @@ class HflChinaMedia
     public function upload(string $key,string $bytes): void
     {
         $cfg=config('filesystems.disks.s3');
-        if (!app()->environment('staging') || ($cfg['driver']??null)!=='s3'
+        if (!\App\Support\HflExchange::storage() || ($cfg['driver']??null)!=='s3'
             || empty($cfg['bucket']) || (!empty($cfg['endpoint']) && !str_starts_with($cfg['endpoint'],'https://'))
             || ($cfg['visibility']??'private')!=='private') throw new RuntimeException('Private S3 required');
         // Bucket must enforce private access. Omit explicit ACLs for ACL-disabled providers.

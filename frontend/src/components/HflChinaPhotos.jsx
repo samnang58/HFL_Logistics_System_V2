@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import apiClient from '../api/apiClient.js';
 
 export default function HflChinaPhotos({ packageId, hasLegacy }) {
+  const [broken, setBroken] = useState({});
   const [photos, setPhotos] = useState([]);
   const [state, setState] = useState('loading');
   const [large, setLarge] = useState(null);
@@ -14,6 +15,8 @@ export default function HflChinaPhotos({ packageId, hasLegacy }) {
     const before = cursors[cursors.length - 1];
     const current = ++generation.current;
     if (!photo) {
+      setHistory(cursors);
+      setBroken({});
       setPhotos([]);
       setState('loading');
     } else {
@@ -50,16 +53,21 @@ export default function HflChinaPhotos({ packageId, hasLegacy }) {
     <section className="border-t border-slate-100 p-4" aria-label="China warehouse photos">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-slate-800">China warehouse photos</h3>
-        <button type="button" onClick={() => load()} className="text-xs font-medium text-blue-700">Refresh</button>
+        <button type="button" onClick={() => load(null, history)} className="text-xs font-medium text-blue-700">Refresh</button>
       </div>
       {state === 'error' && <p role="status" className="mt-2 text-xs">Photos unavailable. Refresh to try again.</p>}
       <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-        {photos.map((photo, index) => (
+        {photos.map((photo, index) => broken[photo.id] ? (
+          <button type="button" key={photo.id} onClick={() => load(null, history)}
+            className="aspect-square rounded-lg bg-slate-100 text-xs text-blue-700">
+            Photo {index + 1} unavailable · Retry
+          </button>
+        ) : (
           <button type="button" key={photo.id} onClick={() => load(photo.id)}
             className="overflow-hidden rounded-lg border border-slate-200 focus:ring-2 focus:ring-blue-600">
             <img loading="lazy" decoding="async" referrerPolicy="no-referrer" src={photo.url}
               alt={'Warehouse photo ' + (index + 1)} className="aspect-square w-full object-cover"
-              onError={() => setState('error')} />
+              onError={() => setBroken(prev => ({...prev, [photo.id]: true}))} />
           </button>
         ))}
       </div>

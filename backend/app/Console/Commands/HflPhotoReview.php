@@ -14,7 +14,7 @@ final class HflPhotoReview extends Command
     {
         $event=(string)$this->argument('event');
         $id=(string)$this->argument('package');
-        if (!app()->environment(['staging','testing']) || !Str::isUuid($event)
+        if (!\App\Support\HflExchange::allowed() || !Str::isUuid($event)
             || !preg_match('/^[1-9][0-9]{0,17}$/D',$id) || ($this->option('approve') && $this->option('revoke'))) return 1;
         return DB::transaction(function () use ($access,$event,$id) {
             $q=DB::table('hfl_china_inbox')->where('event_id',$event);

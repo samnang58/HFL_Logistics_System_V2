@@ -520,11 +520,17 @@ class CustomerController extends CrudController
                 preg_match('/^[A-Z0-9]{3,20}$/D', $customer->customer_id) === 1 &&
                 !str_starts_with($customer->customer_id, 'HFLTEST')
             ) {
+                $prior = CustomerSyncLog::where('customer_id', $customer->customer_id)->lockForUpdate()->first();
+                if ($prior && $prior->status === 'pending' && $prior->attempts > 0) {
+                    throw ValidationException::withMessages(['customer_id' => 'Reconcile pending China delivery before changing sync fields.']);
+                }
                 CustomerSyncLog::updateOrCreate(
                     ['customer_id' => $customer->customer_id],
                     [
                         'status' => 'pending',
                         'attempts' => 0,
+                        'delivery_key' => null,
+                        'delivery_hash' => null,
                         'last_error' => null,
                         'last_attempt_at' => null,
                         'synced_at' => null,

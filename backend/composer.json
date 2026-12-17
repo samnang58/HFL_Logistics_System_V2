@@ -4,6 +4,7 @@
   "require": {
     "php": "^8.4.1",
     "ext-intl": "*",
+    "ext-bcmath": "*",
     "laravel/framework": "^12.0",
     "laravel/sanctum": "^4.0",
     "phpoffice/phpspreadsheet": "^5.10",

@@ -13,7 +13,13 @@ if (config('hfl_erpnext_auto.enabled', false)) {
         ->appendOutputTo(storage_path('logs/hfl-erpnext-pipeline.log'));
 }
 
-if (app()->environment(['testing', 'staging']) && config('hfl_exchange.schedule') === true) {
+if (\App\Support\HflExchange::allowed() && config('hfl_exchange.schedule') === true) {
+    if (config('hfl_exchange.auto') === true && config('hfl_exchange.review') === true) {
+        Schedule::command('hfl:inbox-work --apply')->everyMinute()->withoutOverlapping(30);
+    }
+    if (config('hfl_media.enabled') === true && config('hfl_exchange.repair_media') === true) {
+        Schedule::command('hfl:inbox-work --repair-media --apply')->everyFiveMinutes()->withoutOverlapping(30);
+    }
     if (config('hfl_media.enabled') === true) {
         Schedule::command('hfl:china-media --limit=5')->everyMinute()->withoutOverlapping(30);
     }
