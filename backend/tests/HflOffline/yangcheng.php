@@ -398,9 +398,129 @@ verifyYC(DB::table($jobs)->count()===1 && DB::table($jobs)->value('state')==='pe
     && DB::table('hfl_yangcheng_inbox')->count()===6,'fixture job changes rolled back');
 foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged after worker '.$table);
 echo "HFL YANGCHENG ".strtoupper($driver)." PHOTO WORKER PASS\n";
+// Phase 6A: real staff middleware and Sanctum tokens against the synthetic DB.
+// Auth token last_used_at may change; operational and inbox/job rows must not.
+if ($driver==='sqlite') {
+    (require 'database/migrations/0001_01_01_000000_create_users_table.php')->up();
+    (require 'database/migrations/0001_01_01_000001_create_sanctum_tables.php')->up();
+    (require 'database/migrations/2026_09_19_120000_add_permissions_to_users_table.php')->up();
+    (require 'database/migrations/2026_10_27_163154_add_is_active_and_make_email_nullable_on_users_table.php')->up();
+}
+$monitor=static function(?string $token=null,string $suffix='') use ($kernel,$app) {
+    $app['auth']->forgetGuards();
+    $app['auth']->shouldUse('web');
+    $headers=['HTTP_ACCEPT'=>'application/json','REMOTE_ADDR'=>'198.51.100.99'];
+    if ($token!==null) $headers['HTTP_AUTHORIZATION']='Bearer '.$token;
+    $r=Request::create('/api/v1/china-sync/yangcheng-monitor'.$suffix,'GET',[],[],[],$headers);
+    $res=$kernel->handle($r);
+    $kernel->terminate($r,$res);
+    return [$res->getStatusCode(),json_decode($res->getContent(),true),$res->headers->get('Cache-Control')];
+};
+DB::beginTransaction();
+try {
+    $makeStaff=static fn(string $role,array $permissions,bool $active=true)=>\App\Models\User::create([
+        'name'=>'Synthetic monitor staff','email'=>bin2hex(random_bytes(8)).'@example.invalid',
+        'password'=>'not-a-real-password','role'=>$role,'permissions'=>$permissions,'is_active'=>$active,
+    ]);
+    $admin=$makeStaff('Super Admin',[])->createToken('monitor fixture')->plainTextToken;
+    $viewer=$makeStaff('Sales',['china_sync.view'])->createToken('monitor fixture')->plainTextToken;
+    $denied=$makeStaff('Sales',['packages.view','*'])->createToken('monitor fixture')->plainTextToken;
+    $inactive=$makeStaff('Sales',['china_sync.view'],false)->createToken('monitor fixture')->plainTextToken;
+    $partner=$makeStaff('china_customer_api',['china_sync.view'])->createToken('partner fixture',['china:customers:read'])->plainTextToken;
+    $scoped=$makeStaff('Sales',['china_sync.view'])->createToken('wrong scope',['china:customers:validate'])->plainTextToken;
+    $customer=\App\Models\Customer::create(['customer_id'=>'HFL9001','username'=>'fixturemonitorcustomer',
+        'full_name'=>'Synthetic customer','status'=>'Active']);
+    $customerToken=$customer->createToken('customer fixture')->plainTextToken;
+    verifyYC($monitor($admin)[0]===404,'staff monitor default off');
+    config(['hfl_yangcheng.monitor'=>true]);
+    $app->instance('env','production');
+    verifyYC($monitor($admin)[0]===404,'monitor application production guard');
+    $app->instance('env','testing');
+    verifyYC($monitor()[0]===401,'monitor guest denied');
+    verifyYC($monitor($denied)[0]===403,'packages permission and wildcard cannot view monitor');
+    verifyYC($monitor($inactive)[0]===403,'inactive staff denied');
+    $customerResult=$monitor($customerToken);
+    verifyYC($customerResult[0]===403 && str_contains((string)$customerResult[2],'no-store'),
+        'customer token denied before staff auth/throttle (HTTP '.$customerResult[0].')');
+    $partnerResult=$monitor($partner); $scopedResult=$monitor($scoped);
+    verifyYC($partnerResult[0]===403 && $scopedResult[0]===403,
+        'partner or misplaced partner scope denied (HTTP '.$partnerResult[0].'/'.$scopedResult[0].')');
+    verifyYC($monitor($admin,'?limit=10000')[0]===400,'arbitrary expansion refused');
+    $firstMonitor=$monitor($viewer);
+    verifyYC($firstMonitor[0]===200 && str_contains((string)$firstMonitor[2],'no-store')
+        && $firstMonitor[1]['events']['total']===6 && $firstMonitor[1]['jobs']['total']===1
+        && $firstMonitor[1]['jobs']['states']['pending_review']===1,'explicit staff permission, exact initial counters and no-store (HTTP '.$firstMonitor[0].')');
+
+    // Add synthetic records inside the rollback boundary, including older events
+    // without jobs, expired leases, retry delays, and unknown data.
+    $states=['pending_review','pending','processing','retry','ready','failed'];
+    for ($i=0;$i<25;$i++) {
+        $event=$photoEvent; $event['eventId']=(string)\Illuminate\Support\Str::uuid();
+        $raw=$encode($event);
+        $inbox=DB::table('hfl_yangcheng_inbox')->insertGetId(\App\Support\YangChengEvent::parse($raw)+[
+            'body_sha256'=>hash('sha256',$raw),'encrypted_event'=>Crypt::encryptString($raw),
+            'state'=>'pending_review','refs_key_tag'=>\App\Support\YangChengReferences::tag(),
+            'created_at'=>now(),'updated_at'=>now(),
+        ]);
+        \App\Support\YangChengReferences::insertFor($inbox,json_decode($raw,true,16,JSON_THROW_ON_ERROR));
+        if ($i===24) continue;
+        $jobId=\App\Support\YangChengPhotoJobs::stage($inbox);
+        $state=$i===23?'private-state-marker':$states[$i%6];
+        DB::table($jobs)->where('id',$jobId)->update([
+            'state'=>$state,'attempts'=>$state==='pending_review'?0:1,
+            'claim_id'=>$state==='processing'?(string)\Illuminate\Support\Str::uuid():null,
+            'lease_until'=>$state==='processing'?'2000-01-01 00:00:00':null,
+            'next_attempt_at'=>$state==='retry'?($i%12===3?'2000-01-01 00:00:00':'2099-01-01 00:00:00'):null,
+            'last_error_code'=>$state==='failed'?'storage_failed':($i===23?'private-error-marker':null),
+            'manifest'=>$state==='ready'?json_encode([['key'=>'private-object-marker']],JSON_THROW_ON_ERROR):null,
+        ]);
+    }
+    $snapshot=static fn()=>json_encode([
+        DB::table('hfl_yangcheng_inbox')->orderBy('id')->get(),
+        DB::table('hfl_yangcheng_event_refs')->orderBy('id')->get(),
+        DB::table($jobs)->orderBy('id')->get(),
+    ],JSON_THROW_ON_ERROR);
+    $beforeMonitor=$snapshot();
+    $r=$monitor($admin);
+    $m=$r[1];
+    verifyYC($r[0]===200 && $m['mode']==='draft_review' && $m['events']['total']===31
+        && $m['events']['awaiting_review']===31 && $m['events']['types']['PackagePhotoChanged']===26,
+        'six event categories and full receipt totals (HTTP '.$r[0].')');
+    verifyYC($m['jobs']['total']===25 && $m['jobs']['states']===['pending_review'=>5,'pending'=>4,'processing'=>4,
+        'retry'=>4,'ready'=>4,'failed'=>3,'other'=>1] && $m['jobs']['missing']===1
+        && $m['jobs']['stale_claims']===4 && $m['jobs']['retry_due']===2,'all job states, missing event, due retries and stale claims');
+    verifyYC(count($m['jobs']['recent'])===20 && $m['jobs']['recent'][0]['state']==='other'
+        && $m['jobs']['recent'][0]['error']==='other'
+        && (int)$m['jobs']['recent'][0]['job_id']>(int)$m['jobs']['recent'][19]['job_id'],
+        'bounded newest job list and unknown data redacted');
+    $encoded=json_encode($m,JSON_THROW_ON_ERROR);
+    foreach (['private-state-marker','private-error-marker','private-object-marker','encrypted_event',
+        'expressId','manifest','claim_id','eventId','sourceUrl',$photoEvent['eventId'],$viewer] as $secret) {
+        verifyYC(!str_contains($encoded,$secret),'no private detail in summary');
+    }
+    verifyYC($snapshot()===$beforeMonitor,'monitor leaves receipt, references, and job rows unchanged');
+    $viewerRow=\Laravel\Sanctum\PersonalAccessToken::findToken($viewer);
+    $viewerRow->tokenable->update(['permissions'=>[]]);
+    verifyYC($monitor($viewer)[0]===403,'permission revoked on subsequent request');
+    $viewerRow->delete();
+    verifyYC($monitor($viewer)[0]===401,'revoked token rejected');
+} finally {
+    DB::rollBack();
+    $app['auth']->forgetGuards();
+    $app['auth']->shouldUse('web');
+}
+verifyYC(DB::table('hfl_yangcheng_inbox')->count()===6 && DB::table($jobs)->count()===1
+    && DB::table('users')->count()===0 && DB::table('personal_access_tokens')->count()===0,'synthetic monitor fixtures rolled back');
+foreach ($counts as $table=>$before) verifyYC(DB::table($table)->count()===$before,'unchanged after monitor '.$table);
+echo "HFL YANGCHENG ".strtoupper($driver)." MONITOR PASS\n";
+
 
 if ($driver==='sqlite') {
     Schema::drop('hfl_yangcheng_photo_jobs');
+    $probe=Request::create('/api/v1/china-sync/yangcheng-monitor','GET');
+    $probe->setUserResolver(fn()=>new \App\Models\User(['role'=>'Super Admin','is_active'=>true]));
+    verifyYC((new \App\Http\Controllers\Api\YangChengMonitor())($probe)->getStatusCode()===503,
+        'missing photo table fails monitor closed');
     $newPhoto=$photoEvent; $newPhoto['eventId']=(string)\Illuminate\Support\Str::uuid();
     verifyYC($status($send($newPhoto,$token),503) && DB::table('hfl_yangcheng_inbox')->count()===6
         && DB::table('hfl_yangcheng_event_refs')->count()===10,'job failure rolls back inbox and references');

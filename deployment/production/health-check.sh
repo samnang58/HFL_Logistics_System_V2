@@ -44,6 +44,7 @@ check 404 /uploads/test.jpg
 check 404 /index.php
 check 404 /api/partner/china/waybills
 check 404 /api/v1/yangcheng/events
+check 404 /api/v1/china-sync/yangcheng-monitor
 status="$(curl "${curlargs[@]}" -o "$body" -w '%{http_code}' -H 'Content-Type: application/json' -X POST --data '{}' "$url/api/v1/yangcheng/events")"
 [[ "$status" == 404 ]] || { echo "FAIL YangCheng POST not blocked"; exit 1; }
 echo "PASS YangCheng POST blocked"

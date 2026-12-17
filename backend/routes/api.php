@@ -860,3 +860,8 @@ Route::get('v1/china-sync/exchange-summary', \App\Http\Controllers\Api\HflExchan
 // YangCheng v1 draft receiver: dedicated bearer, local/testing only, no operational writes.
 Route::post('v1/yangcheng/events', \App\Http\Controllers\Api\YangChengInbox::class)
     ->middleware('throttle:30,1')->name('partner.yangcheng.events.receive');
+
+// Independent read-only staff monitor. Receiver and worker activation remain separate.
+Route::get('v1/china-sync/yangcheng-monitor', \App\Http\Controllers\Api\YangChengMonitor::class)
+    ->middleware(['auth:sanctum','active-staff','permission:china_sync.view','throttle:20,1'])
+    ->name('hfl.yangcheng.monitor');

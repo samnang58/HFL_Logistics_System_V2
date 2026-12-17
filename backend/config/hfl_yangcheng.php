@@ -2,6 +2,7 @@
 
 // Draft v1 receiver. No production or staging activation in this phase.
 return [
+    'monitor' => env('HFL_YC_MONITOR_ENABLED', false),
     'query_review' => env('HFL_YC_QUERY_REVIEW', false),
     'photo_worker' => env('HFL_YC_PHOTO_WORKER', false),
     'photo_review' => env('HFL_YC_PHOTO_REVIEW', false),

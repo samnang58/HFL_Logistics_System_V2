@@ -124,7 +124,7 @@ catch (Throwable $e) { exit(7); }
     test_env={**os.environ,'HFL_YC_FIXTURES':fixtures}
     for driver in ('sqlite','mysql'):
         args=['docker','exec','-i','-e','APP_ENV=testing','-e','HFL_YC_SYNTHETIC_TEST=yes',
-            '-e','HFL_YC_FIXTURES','-e','HFL_YC_PHOTO_WORKER=false','-e','CACHE_STORE=array','-e','SESSION_DRIVER=array',
+            '-e','HFL_YC_FIXTURES','-e','HFL_YC_MONITOR_ENABLED=false','-e','HFL_YC_PHOTO_WORKER=false','-e','CACHE_STORE=array','-e','SESSION_DRIVER=array',
             '-e','HFL_YC_RECEIVE_ENABLED=false','-e','HFL_YC_CUSTOMER_REVIEW=false','-e','HFL_YC_LOGISTICS_REVIEW=false','-e','HFL_YC_INBOUND_TOKEN=',
             '-e','DB_CONNECTION='+driver]
         if driver=='sqlite':
@@ -140,6 +140,8 @@ catch (Throwable $e) { exit(7); }
             'YangCheng logistics review marker missing')
         need(('HFL YANGCHENG '+driver.upper()+' PHOTO WORKER PASS').encode() in result.stdout,
             'YangCheng photo worker marker missing')
+        need(('HFL YANGCHENG '+driver.upper()+' MONITOR PASS').encode() in result.stdout,
+            'YangCheng staff monitor marker missing')
     query_test=(ROOT/'backend/tests/HflOffline/yangcheng_query.php').read_bytes()
     result=subprocess.run(['docker','exec','-i','-e','APP_ENV=testing','-e','HFL_YC_SYNTHETIC_TEST=yes',
         '-e','DB_CONNECTION=sqlite','-e','DB_DATABASE=:memory:','-e','CACHE_STORE=array',
@@ -203,6 +205,7 @@ foreach (['admin'=>'Super Admin','sales'=>'Sales'] as $name=>$role) {
         expected=200 if name=='admin' else 403
         need(req(needle+'/users',token=token)[0]==expected,'role access mismatch')
         need(req(needle+'/china-sync/exchange-summary',token=token)[0]==(404 if name=='admin' else 403),'disabled exchange/permission mismatch')
+        need(req(needle+'/china-sync/yangcheng-monitor',token=token)[0]==404,'production YangCheng monitor not blocked')
         if name=='admin':
             # A synthetic non-payment test image, not a real QR.
             def chunk(kind,data):
